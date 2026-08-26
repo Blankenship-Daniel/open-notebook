@@ -11,7 +11,11 @@ WORKDIR /app/frontend
 # Copy dependency files first to leverage cache
 COPY frontend/package.json frontend/package-lock.json ./
 ARG NPM_REGISTRY=https://registry.npmjs.org/
+# Set to "always" when NPM_REGISTRY is a private mirror, so lockfile entries
+# resolved against other hosts (e.g. registry.npmmirror.com) are rewritten too.
+ARG NPM_REPLACE_REGISTRY_HOST=npmjs
 RUN npm config set registry ${NPM_REGISTRY} \
+ && npm config set replace-registry-host ${NPM_REPLACE_REGISTRY_HOST} \
  && npm config set fetch-retries 5 \
  && npm config set fetch-retry-mintimeout 20000 \
  && npm config set fetch-retry-maxtimeout 120000
@@ -27,8 +31,19 @@ RUN i=0; until npm ci; do \
 COPY frontend/ ./
 RUN npm run build
 
+# Shared Python base: optional Debian mirror override for networks where
+# deb.debian.org (Fastly CNAME) does not resolve. Unset = stock sources.
+FROM python:3.12-slim-trixie AS python-base
+ARG DEBIAN_MIRROR
+ARG DEBIAN_SECURITY_MIRROR=http://security.debian.org/debian-security
+RUN if [ -n "$DEBIAN_MIRROR" ]; then \
+      sed -i -e "s|http://deb.debian.org/debian-security|${DEBIAN_SECURITY_MIRROR}|" \
+             -e "s|http://deb.debian.org/debian$|${DEBIAN_MIRROR}|" \
+             /etc/apt/sources.list.d/debian.sources; \
+    fi
+
 # Stage 2: Backend builder
-FROM python:3.12-slim-trixie AS backend-builder
+FROM python-base AS backend-builder
 
 # Install build dependencies (uv downloads pre-built wheels for most packages)
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
@@ -51,6 +66,8 @@ ENV UV_HTTP_TIMEOUT=120
 COPY pyproject.toml uv.lock ./
 COPY open_notebook/__init__.py ./open_notebook/__init__.py
 
+# Optional PyPI mirror for networks that block pypi.org (unset = use PyPI).
+ARG UV_INDEX_URL
 # Install dependencies (this layer is cached unless dependencies change)
 RUN uv sync --frozen --no-dev
 
@@ -66,17 +83,20 @@ RUN mkdir -p /app/tiktoken-cache && \
 FROM surrealdb/surrealdb:v2 AS surreal-binary
 
 # Stage 4: Shared runtime base (everything common to both variants)
-FROM python:3.12-slim-trixie AS runtime-base
+FROM python-base AS runtime-base
 
 # Install only runtime system dependencies (no build tools)
-# Add Node.js 22.x LTS for running the frontend
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ffmpeg \
     supervisor \
     curl \
-    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
+
+# Node.js for running the frontend: reuse the exact binary the frontend was
+# built with instead of downloading from deb.nodesource.com (no network needed,
+# guarantees build/runtime version parity). The standalone Next.js server only
+# needs `node`, not npm.
+COPY --from=frontend-builder /usr/local/bin/node /usr/local/bin/node
 
 # Install uv using the official method
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
