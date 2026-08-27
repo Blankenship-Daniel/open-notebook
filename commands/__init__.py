@@ -12,6 +12,12 @@ ensure_internal_no_proxy()
 # the worker writes podcast audio and deletes uploads, so create them here.
 ensure_data_dirs()
 
+# Jobs left in status='running' by a killed worker would otherwise never run
+# again (the worker only drains 'new' on startup). No-op outside the worker.
+from .requeue import requeue_on_worker_start
+
+requeue_on_worker_start()
+
 from .embedding_commands import (
     embed_insight_command,
     embed_note_command,
