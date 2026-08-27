@@ -260,6 +260,7 @@ export const deDE = {
     addDescription: "Beschreibung hinzufügen...",
     noNotesYet: "Noch keine Notizen",
     deleteNote: "Notiz löschen",
+    downloadNote: "Als Markdown herunterladen",
     deleteNoteConfirm: "Möchtest du diese Notiz wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
     noteCreatedSuccess: "Notiz erfolgreich erstellt",
     failedToCreateNote: "Notiz konnte nicht erstellt werden",

@@ -255,6 +255,7 @@ export const enUS = {
     addDescription: "Add description...",
     noNotesYet: "No notes yet",
     deleteNote: "Delete Note",
+    downloadNote: "Download as Markdown",
     deleteNoteConfirm: "Are you sure you want to delete this note? This action cannot be undone.",
     noteCreatedSuccess: "Note created successfully",
     failedToCreateNote: "Failed to create note",

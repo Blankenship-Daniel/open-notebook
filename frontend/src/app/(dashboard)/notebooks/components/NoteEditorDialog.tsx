@@ -15,6 +15,8 @@ import { cn } from "@/lib/utils";
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { ContentUnavailable } from '@/components/common/ContentUnavailable'
 import { isNotFoundError } from '@/lib/utils/error-handler'
+import { downloadTextFile, noteFilename, noteToMarkdown } from '@/lib/utils/download'
+import { Download } from 'lucide-react'
 
 const createNoteSchema = z.object({
   title: z.string().optional(),
@@ -59,6 +61,7 @@ export function NoteEditorDialog({ open, onOpenChange, notebookId, note }: NoteE
     formState: { errors },
     reset,
     setValue,
+    getValues,
   } = useForm<CreateNoteFormData>({
     resolver: zodResolver(createNoteSchema),
     defaultValues: {
@@ -67,7 +70,17 @@ export function NoteEditorDialog({ open, onOpenChange, notebookId, note }: NoteE
     },
   })
   const watchTitle = useWatch({ control, name: 'title' })
+  const watchContent = useWatch({ control, name: 'content' })
   const [isEditorFullscreen, setIsEditorFullscreen] = useState(false)
+  const canDownload = Boolean(watchContent?.trim()) && !(isEditing && noteLoading)
+
+  // Saves whatever is currently in the editor (including unsaved edits) to a
+  // local .md file; it never touches the database.
+  const handleDownload = () => {
+    const { title, content } = getValues()
+    const exportNote = { id: noteIdWithPrefix || 'new', title: title || null, content: content || null }
+    downloadTextFile(noteFilename(exportNote), noteToMarkdown(exportNote))
+  }
 
   useEffect(() => {
     if (!open) {
@@ -192,20 +205,32 @@ export function NoteEditorDialog({ open, onOpenChange, notebookId, note }: NoteE
             </>
           )}
 
-          <div className="border-t px-6 py-4 flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={handleClose}>
-              {t('common.cancel')}
-            </Button>
+          <div className="border-t px-6 py-4 flex items-center justify-between gap-2">
             <Button
-              type="submit"
-              disabled={isSaving || (isEditing && noteLoading)}
+              type="button"
+              variant="ghost"
+              onClick={handleDownload}
+              disabled={!canDownload}
+              title={t('notebooks.downloadNote')}
             >
-              {isSaving
-                ? isEditing ? `${t('common.saving')}...` : `${t('common.creating')}...`
-                : isEditing
-                  ? t('sources.saveNote')
-                  : t('sources.createNoteBtn')}
+              <Download className="h-4 w-4 mr-2" />
+              {t('notebooks.downloadNote')}
             </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={handleClose}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSaving || (isEditing && noteLoading)}
+              >
+                {isSaving
+                  ? isEditing ? `${t('common.saving')}...` : `${t('common.creating')}...`
+                  : isEditing
+                    ? t('sources.saveNote')
+                    : t('sources.createNoteBtn')}
+              </Button>
+            </div>
           </div>
         </form>
         )}

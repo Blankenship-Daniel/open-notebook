@@ -257,6 +257,7 @@ export const itIT = {
     addDescription: "Aggiungi descrizione...",
     noNotesYet: "Ancora nessuna nota",
     deleteNote: "Elimina Nota",
+    downloadNote: "Scarica come Markdown",
     deleteNoteConfirm: "Sei sicuro di voler eliminare questa nota? Questa azione non può essere annullata.",
     noteCreatedSuccess: "Nota creata con successo",
     failedToCreateNote: "Impossibile creare la nota",

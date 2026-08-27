@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NoteEditorDialog } from './NoteEditorDialog'
@@ -113,5 +113,54 @@ describe('NoteEditorDialog', () => {
     expect(screen.getByTestId('markdown-editor')).toBeInTheDocument()
     expect(screen.getByText('sources.saveNote')).toBeInTheDocument()
     expect(screen.queryByTestId('content-unavailable')).not.toBeInTheDocument()
+  })
+
+  it('downloads the loaded note as a markdown file without saving', async () => {
+    mockUseNote.mockReturnValue(
+      asResult({
+        data: {
+          id: 'note-1',
+          title: 'My note',
+          content: 'Note body',
+          note_type: 'human',
+          created: '2026-01-01T00:00:00Z',
+          updated: '2026-01-01T00:00:00Z',
+        } as UseNoteResult['data'],
+        isLoading: false,
+        isError: false,
+        error: null,
+      })
+    )
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:mock-note')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true, configurable: true })
+    const clicked: HTMLAnchorElement[] = []
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this)
+      })
+
+    renderDialog()
+
+    const downloadButton = screen.getByRole('button', { name: 'notebooks.downloadNote' })
+    await waitFor(() => expect(downloadButton).toBeEnabled())
+    downloadButton.click()
+
+    expect(clicked).toHaveLength(1)
+    expect(clicked[0].download).toBe('my-note.md')
+    const blob = createObjectURL.mock.calls[0][0]
+    // jsdom's Blob has no .text(); FileReader is implemented
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsText(blob)
+    })
+    expect(text).toBe('# My note\n\nNote body')
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-note')
+
+    clickSpy.mockRestore()
   })
 })

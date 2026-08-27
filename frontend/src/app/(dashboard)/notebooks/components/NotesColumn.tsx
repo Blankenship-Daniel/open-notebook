@@ -8,9 +8,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Plus, StickyNote, Bot, User, MoreVertical, Trash2, ListChecks, ChevronDown } from 'lucide-react'
+import { Plus, StickyNote, Bot, User, MoreVertical, Trash2, ListChecks, ChevronDown, Download } from 'lucide-react'
+import { downloadTextFile, noteFilename, noteToMarkdown } from '@/lib/utils/download'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -175,7 +177,7 @@ export function NotesColumn({
                           </div>
                         )}
 
-                        {/* Ellipsis menu for delete action */}
+                        {/* Ellipsis menu for download / delete actions */}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -188,6 +190,16 @@ export function NotesColumn({
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                downloadTextFile(noteFilename(note), noteToMarkdown(note))
+                              }}
+                            >
+                              <Download className="h-4 w-4 mr-2" />
+                              {t('notebooks.downloadNote')}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation()

@@ -257,6 +257,7 @@ export const jaJP = {
     addDescription: "説明を追加...",
     noNotesYet: "ノートがまだありません",
     deleteNote: "ノートを削除",
+    downloadNote: "Markdownとしてダウンロード",
     deleteNoteConfirm: "このノートを削除しますか？この操作は元に戻せません。",
     noteCreatedSuccess: "ノートを作成しました",
     failedToCreateNote: "ノートの作成に失敗しました",

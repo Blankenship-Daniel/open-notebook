@@ -257,6 +257,7 @@ export const esES = {
     addDescription: "Agregar descripción...",
     noNotesYet: "Aún no hay notas",
     deleteNote: "Eliminar nota",
+    downloadNote: "Descargar como Markdown",
     deleteNoteConfirm: "¿Estás seguro de que quieres eliminar esta nota? Esta acción no se puede deshacer.",
     noteCreatedSuccess: "Nota creada exitosamente",
     failedToCreateNote: "Error al crear la nota",

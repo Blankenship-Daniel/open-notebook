@@ -257,6 +257,7 @@ export const ruRU = {
     addDescription: "Добавить описание...",
     noNotesYet: "Пока нет заметок",
     deleteNote: "Удалить заметку",
+    downloadNote: "Скачать как Markdown",
     deleteNoteConfirm: "Вы уверены, что хотите удалить эту заметку? Это действие нельзя отменить.",
     noteCreatedSuccess: "Заметка успешно создана",
     failedToCreateNote: "Не удалось создать заметку",

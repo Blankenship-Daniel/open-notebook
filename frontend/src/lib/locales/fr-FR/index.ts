@@ -257,6 +257,7 @@ export const frFR = {
     addDescription: "Ajouter une description...",
     noNotesYet: "Aucune note pour le moment",
     deleteNote: "Supprimer la note",
+    downloadNote: "Télécharger en Markdown",
     deleteNoteConfirm: "Êtes-vous sûr de vouloir supprimer cette note ? Cette action est irréversible.",
     noteCreatedSuccess: "Note créée avec succès",
     failedToCreateNote: "Échec de la création de la note",

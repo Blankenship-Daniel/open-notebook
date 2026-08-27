@@ -257,6 +257,7 @@ export const plPL = {
     addDescription: "Dodaj opis...",
     noNotesYet: "Brak notatek",
     deleteNote: "Usuń notatkę",
+    downloadNote: "Pobierz jako Markdown",
     deleteNoteConfirm: "Czy na pewno chcesz usunąć tę notatkę? Tej operacji nie można cofnąć.",
     noteCreatedSuccess: "Notatka utworzona pomyślnie",
     failedToCreateNote: "Nie udało się utworzyć notatki",

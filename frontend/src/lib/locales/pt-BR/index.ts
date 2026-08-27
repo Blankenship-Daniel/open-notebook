@@ -257,6 +257,7 @@ export const ptBR = {
     addDescription: "Adicionar descrição...",
     noNotesYet: "Nenhuma nota ainda",
     deleteNote: "Excluir Nota",
+    downloadNote: "Baixar como Markdown",
     deleteNoteConfirm: "Tem certeza que deseja excluir esta nota? Esta ação não pode ser desfeita.",
     noteCreatedSuccess: "Nota criada com sucesso",
     failedToCreateNote: "Falha ao criar nota",

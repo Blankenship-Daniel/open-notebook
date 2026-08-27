@@ -257,6 +257,7 @@ export const bnIN = {
     addDescription: "বিবরণ যোগ করুন...",
     noNotesYet: "এখনও কোন নোট নেই",
     deleteNote: "নোট মুছে ফেলুন",
+    downloadNote: "Markdown হিসেবে ডাউনলোড করুন",
     deleteNoteConfirm: "আপনি কি নিশ্চিত এই নোটটি মুছে ফেলতে চান? এই কাজটি পুনরায় করা যাবে না।",
     noteCreatedSuccess: "নোট সফলভাবে তৈরি হয়েছে",
     failedToCreateNote: "নোট তৈরি করতে ব্যর্থ",

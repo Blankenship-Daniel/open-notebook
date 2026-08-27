@@ -257,6 +257,7 @@ export const trTR = {
     addDescription: "Açıklama ekle...",
     noNotesYet: "Henüz not yok",
     deleteNote: "Notu Sil",
+    downloadNote: "Markdown olarak indir",
     deleteNoteConfirm: "Bu notu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.",
     noteCreatedSuccess: "Not başarıyla oluşturuldu",
     failedToCreateNote: "Not oluşturulamadı",

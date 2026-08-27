@@ -257,6 +257,7 @@ export const zhTW = {
     addDescription: "新增描述...",
     noNotesYet: "暫無筆記",
     deleteNote: "刪除筆記",
+    downloadNote: "下載為 Markdown",
     deleteNoteConfirm: "確定要刪除此筆記嗎？此操作無法撤銷。",
     noteCreatedSuccess: "筆記創建成功",
     failedToCreateNote: "創建筆記失敗",

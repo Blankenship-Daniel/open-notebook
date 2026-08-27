@@ -257,6 +257,7 @@ export const caES = {
     addDescription: "Afegeix una descripció...",
     noNotesYet: "Encara no hi ha notes",
     deleteNote: "Suprimeix la nota",
+    downloadNote: "Baixa com a Markdown",
     deleteNoteConfirm: "Segur que vols suprimir aquesta nota? Aquesta acció no es pot desfer.",
     noteCreatedSuccess: "S'ha creat la nota correctament",
     failedToCreateNote: "Ha fallat la creació de la nota",

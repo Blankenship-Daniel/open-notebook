@@ -257,6 +257,7 @@ export const zhCN = {
     addDescription: "添加描述...",
     noNotesYet: "暂无笔记",
     deleteNote: "删除笔记",
+    downloadNote: "下载为 Markdown",
     deleteNoteConfirm: "确定要删除此笔记吗？此操作无法撤销。",
     noteCreatedSuccess: "笔记创建成功",
     failedToCreateNote: "创建笔记失败",
