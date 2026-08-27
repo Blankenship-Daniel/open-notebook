@@ -131,7 +131,7 @@ describe('NoteEditorDialog', () => {
         error: null,
       })
     )
-    const createObjectURL = vi.fn((_blob: Blob) => 'blob:mock-note')
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock-note')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true, configurable: true })
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true, configurable: true })

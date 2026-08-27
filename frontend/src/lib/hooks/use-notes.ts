@@ -4,6 +4,7 @@ import { QUERY_KEYS } from '@/lib/api/query-client'
 import { useToast } from '@/lib/hooks/use-toast'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { getApiErrorKey } from '@/lib/utils/error-handler'
+import { downloadTextFile, noteFilename, noteToMarkdown } from '@/lib/utils/download'
 import { CreateNoteRequest, UpdateNoteRequest } from '@/lib/types/api'
 
 export function useNotes(notebookId?: string) {
@@ -69,6 +70,34 @@ export function useUpdateNote() {
       toast({
         title: t('common.error'),
         description: getApiErrorKey(error, t('notebooks.failedToUpdateNote')),
+        variant: 'destructive',
+      })
+    },
+  })
+}
+
+/**
+ * Download a note as a local .md file.
+ *
+ * Notes from the list endpoint (`GET /notes?notebook_id=`) come back WITHOUT
+ * `content` — the backend omits it on purpose to keep list payloads small —
+ * so the full note is fetched from `GET /notes/{id}` before building the file.
+ */
+export function useDownloadNote() {
+  const { toast } = useToast()
+  const { t } = useTranslation()
+
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const noteId = id.includes(':') ? id : `note:${id}`
+      const note = await notesApi.get(noteId)
+      downloadTextFile(noteFilename(note), noteToMarkdown(note))
+      return note
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: t('common.error'),
+        description: getApiErrorKey(error, t('common.error')),
         variant: 'destructive',
       })
     },

@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Plus, StickyNote, Bot, User, MoreVertical, Trash2, ListChecks, ChevronDown, Download } from 'lucide-react'
-import { downloadTextFile, noteFilename, noteToMarkdown } from '@/lib/utils/download'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +21,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { ContextToggle } from '@/components/common/ContextToggle'
 import type { NoteContextMode } from '../[id]/page'
 import type { NoteContextDefault } from '@/lib/utils/source-context'
-import { useDeleteNote } from '@/lib/hooks/use-notes'
+import { useDeleteNote, useDownloadNote } from '@/lib/hooks/use-notes'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { CollapsibleColumn, createCollapseButton } from '@/components/notebooks/CollapsibleColumn'
 import { useNotebookColumnsStore } from '@/lib/stores/notebook-columns-store'
@@ -52,6 +51,8 @@ export function NotesColumn({
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null)
 
   const deleteNote = useDeleteNote()
+  // List items carry no `content`; the hook fetches the full note first.
+  const downloadNote = useDownloadNote()
 
   // Collapsible column state
   const { notesCollapsed, toggleNotes } = useNotebookColumnsStore()
@@ -193,8 +194,9 @@ export function NotesColumn({
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation()
-                                downloadTextFile(noteFilename(note), noteToMarkdown(note))
+                                downloadNote.mutate(note.id)
                               }}
+                              disabled={downloadNote.isPending}
                             >
                               <Download className="h-4 w-4 mr-2" />
                               {t('notebooks.downloadNote')}

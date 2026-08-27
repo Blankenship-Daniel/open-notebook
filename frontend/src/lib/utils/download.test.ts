@@ -45,7 +45,7 @@ describe('noteFilename', () => {
 })
 
 describe('downloadTextFile', () => {
-  const createObjectURL = vi.fn((_blob: Blob) => 'blob:mock-note')
+  const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock-note')
   const revokeObjectURL = vi.fn()
 
   beforeEach(() => {
