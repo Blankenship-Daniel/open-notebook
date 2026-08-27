@@ -311,6 +311,11 @@ def _pinned_ip_from_target(target: PinnedHttpTarget, original_url: str) -> str:
     return host
 
 
+# Indirection so tests can substitute an offline client without touching the
+# global ``httpx.AsyncClient`` (other libraries subclass / isinstance it).
+_ASYNC_CLIENT_FACTORY = httpx.AsyncClient
+
+
 async def resolve_ingestion_url(
     url: str,
     *,
@@ -342,7 +347,7 @@ async def resolve_ingestion_url(
     """
     current = url.strip()
     hops = 0
-    client = httpx.AsyncClient(
+    client = _ASYNC_CLIENT_FACTORY(
         follow_redirects=False, timeout=timeout, transport=transport
     )
     try:

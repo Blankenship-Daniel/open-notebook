@@ -15,7 +15,9 @@ from commands import embedding_commands as ec
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("n_chunks", [1, ec.EMBEDDING_INSERT_BATCH, ec.EMBEDDING_INSERT_BATCH + 1, 3360])
+@pytest.mark.parametrize(
+    "n_chunks", [1, ec.EMBEDDING_INSERT_BATCH, ec.EMBEDDING_INSERT_BATCH + 1, 3360]
+)
 async def test_embed_source_inserts_in_batches(n_chunks: int) -> None:
     chunks = [f"chunk {i}" for i in range(n_chunks)]
     vectors = [[float(i)] for i in range(n_chunks)]
@@ -26,7 +28,11 @@ async def test_embed_source_inserts_in_batches(n_chunks: int) -> None:
         return extra, 0.0, None
 
     with (
-        patch.object(ec.Source, "get", new=AsyncMock(return_value=SimpleNamespace(full_text="x", asset=None))),
+        patch.object(
+            ec.Source,
+            "get",
+            new=AsyncMock(return_value=SimpleNamespace(full_text="x", asset=None)),
+        ),
         patch.object(ec, "repo_query", new=AsyncMock(return_value=[])),
         patch.object(ec, "chunk_text", return_value=chunks),
         patch.object(ec, "generate_embeddings", new=AsyncMock(return_value=vectors)),
@@ -34,7 +40,9 @@ async def test_embed_source_inserts_in_batches(n_chunks: int) -> None:
         patch.object(ec, "get_command_id", return_value="command:test"),
         patch.object(ec, "_embed_record", new=run_embed),
     ):
-        out = await ec.embed_source_command(ec.EmbedSourceInput(source_id="source:test"))
+        out = await ec.embed_source_command(
+            ec.EmbedSourceInput(source_id="source:test")
+        )
 
     assert out.success and out.chunks_created == n_chunks
     assert insert.await_count == math.ceil(n_chunks / ec.EMBEDDING_INSERT_BATCH)

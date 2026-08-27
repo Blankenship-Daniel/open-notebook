@@ -15,7 +15,7 @@ async def test_requeue_resets_running_rows():
         new=AsyncMock(return_value=[{"id": "command:a"}, {"id": "command:b"}]),
     ) as q:
         assert await requeue.requeue_stranded_commands() == 2
-    sql = q.await_args.args[0]
+    sql = q.await_args_list[0].args[0]
     assert "status = 'running'" in sql and "SET status = 'new'" in sql
 
 
