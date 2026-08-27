@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, memo } from 'react'
+import React, { useState, useEffect, useRef, memo } from 'react'
 import { SourceListResponse } from '@/lib/types/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -128,6 +128,9 @@ function SourceCardImpl({
 
   // Track processing state to continue polling until we detect completion
   const [wasProcessing, setWasProcessing] = useState(false)
+  // Bumped once per observed processing → completed/failed transition; the
+  // effect below fires onRefresh exactly once per bump.
+  const [completionCount, setCompletionCount] = useState(0)
 
   // Only poll status while the source is actually being processed (or just finished
   // and we still need one more poll to catch completion). The list endpoint already
@@ -158,25 +161,40 @@ function SourceCardImpl({
     : (sourceWithStatus.command_id ? 'new' : 'completed')
 
 
-  // Track processing state and detect completion
+  // Track processing state and detect completion. The flag is adjusted during
+  // render (React's "adjusting state when a prop changes"): React re-renders
+  // immediately, so the polling switch above sees the new value in the same
+  // commit. Only the refresh side effect stays in an effect.
+  const currentStatusFromData = statusData?.status || sourceWithStatus.status
+  const isProcessingNow =
+    currentStatusFromData === 'new' || currentStatusFromData === 'running' || currentStatusFromData === 'queued'
+  const isFinishedNow = currentStatusFromData === 'completed' || currentStatusFromData === 'failed'
+
+  // If we're currently processing, mark that we were processing
+  if (isProcessingNow && !wasProcessing) {
+    setWasProcessing(true)
+  }
+
+  // If we were processing and now completed/failed, stop polling and queue a refresh
+  if (wasProcessing && isFinishedNow) {
+    setWasProcessing(false)
+    setCompletionCount((count) => count + 1)
+  }
+
+  // Latest onRefresh, so the one-shot effect below never re-fires just
+  // because the parent passed a new callback identity.
+  const onRefreshRef = useRef(onRefresh)
   useEffect(() => {
-    const currentStatusFromData = statusData?.status || sourceWithStatus.status
+    onRefreshRef.current = onRefresh
+  }, [onRefresh])
 
-    // If we're currently processing, mark that we were processing
-    if (currentStatusFromData === 'new' || currentStatusFromData === 'running' || currentStatusFromData === 'queued') {
-      setWasProcessing(true)
+  useEffect(() => {
+    if (completionCount === 0) return
+    const refresh = onRefreshRef.current
+    if (refresh) {
+      setTimeout(() => refresh(), 500) // Small delay to ensure API is updated
     }
-
-    // If we were processing and now completed/failed, trigger refresh and stop polling
-    if (wasProcessing &&
-        (currentStatusFromData === 'completed' || currentStatusFromData === 'failed')) {
-      setWasProcessing(false) // Stop polling
-
-      if (onRefresh) {
-        setTimeout(() => onRefresh(), 500) // Small delay to ensure API is updated
-      }
-    }
-  }, [statusData, sourceWithStatus.status, wasProcessing, onRefresh, source.id])
+  }, [completionCount])
   
   const statusConfig = statusConfigMap[currentStatus] || statusConfigMap.completed
   const StatusIcon = statusConfig.icon

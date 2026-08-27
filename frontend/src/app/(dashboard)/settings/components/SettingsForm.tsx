@@ -13,7 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { useSettings, useUpdateSettings } from '@/lib/hooks/use-settings'
 import { useCapabilities } from '@/lib/hooks/use-capabilities'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 
@@ -48,9 +48,11 @@ export function SettingsForm() {
     embedding: false,
     files: false
   })
-  const [hasResetForm, setHasResetForm] = useState(false)
-  
-  
+  // One-shot guard so the form is seeded from the fetched settings exactly
+  // once; it is never read during render, so a ref is enough.
+  const hasResetFormRef = useRef(false)
+
+
   const {
     control,
     handleSubmit,
@@ -75,7 +77,7 @@ export function SettingsForm() {
   }
 
   useEffect(() => {
-    if (settings && settings.default_content_processing_engine_doc && !hasResetForm) {
+    if (settings && settings.default_content_processing_engine_doc && !hasResetFormRef.current) {
       const formData = {
         default_content_processing_engine_doc: settings.default_content_processing_engine_doc as 'auto' | 'docling' | 'simple',
         default_content_processing_engine_url: settings.default_content_processing_engine_url as 'auto' | 'firecrawl' | 'jina' | 'crawl4ai' | 'simple',
@@ -86,9 +88,9 @@ export function SettingsForm() {
         docling_vision: settings.docling_vision ?? false,
       }
       reset(formData)
-      setHasResetForm(true)
+      hasResetFormRef.current = true
     }
-  }, [hasResetForm, reset, settings])
+  }, [reset, settings])
 
   const onSubmit = async (data: SettingsFormData) => {
     await updateSettings.mutateAsync(data)

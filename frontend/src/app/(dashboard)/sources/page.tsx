@@ -41,21 +41,14 @@ export default function SourcesPage() {
   const hasMoreRef = useRef(true)
   const PAGE_SIZE = 30
 
+  // Fetch one page. Callers put the UI into the matching loading state first
+  // (reloadSources / loadMoreSources), so this can also run from the
+  // mount/sort effect without a synchronous setState.
   const fetchSources = useCallback(async (reset = false) => {
     try {
-      // Check flags before proceeding
-      if (!reset && (loadingMoreRef.current || !hasMoreRef.current)) {
-        return
-      }
-
       if (reset) {
-        setLoading(true)
         offsetRef.current = 0
-        setSources([])
         hasMoreRef.current = true
-      } else {
-        loadingMoreRef.current = true
-        setLoadingMore(true)
       }
 
       const data = await sourcesApi.list({
@@ -86,7 +79,25 @@ export default function SourcesPage() {
     }
   }, [sortBy, sortOrder, failedToLoadMessage])
 
-  // Initial load and when sort changes
+  // Full reload from an event (dialog close): clear the list and show the spinner
+  const reloadSources = useCallback(() => {
+    setLoading(true)
+    setSources([])
+    return fetchSources(true)
+  }, [fetchSources])
+
+  // Next page from the scroll handler; guarded against re-entry and end of list
+  const loadMoreSources = useCallback(() => {
+    if (loadingMoreRef.current || !hasMoreRef.current) {
+      return
+    }
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    return fetchSources(false)
+  }, [fetchSources])
+
+  // Initial load and when sort changes (toggleSort resets the list/spinner
+  // before the new sort takes effect; on mount the state already starts that way)
   useEffect(() => {
     fetchSources(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,6 +109,28 @@ export default function SourcesPage() {
       tableRef.current.focus()
     }
   }, [sources])
+
+  const scrollToSelectedRow = useCallback((index: number) => {
+    const scrollContainer = scrollContainerRef.current
+    if (!scrollContainer) return
+
+    // Find the selected row element
+    const rows = scrollContainer.querySelectorAll('tbody tr')
+    const selectedRow = rows[index] as HTMLElement
+    if (!selectedRow) return
+
+    const containerRect = scrollContainer.getBoundingClientRect()
+    const rowRect = selectedRow.getBoundingClientRect()
+
+    // Check if row is above visible area
+    if (rowRect.top < containerRect.top) {
+      selectedRow.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    // Check if row is below visible area
+    else if (rowRect.bottom > containerRect.bottom) {
+      selectedRow.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }
+  }, [])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -144,29 +177,7 @@ export default function SourcesPage() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [sources, selectedIndex, router])
-
-  const scrollToSelectedRow = (index: number) => {
-    const scrollContainer = scrollContainerRef.current
-    if (!scrollContainer) return
-
-    // Find the selected row element
-    const rows = scrollContainer.querySelectorAll('tbody tr')
-    const selectedRow = rows[index] as HTMLElement
-    if (!selectedRow) return
-
-    const containerRect = scrollContainer.getBoundingClientRect()
-    const rowRect = selectedRow.getBoundingClientRect()
-
-    // Check if row is above visible area
-    if (rowRect.top < containerRect.top) {
-      selectedRow.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-    // Check if row is below visible area
-    else if (rowRect.bottom > containerRect.bottom) {
-      selectedRow.scrollIntoView({ behavior: 'smooth', block: 'end' })
-    }
-  }
+  }, [sources, selectedIndex, router, scrollToSelectedRow])
 
   // Set up scroll listener after sources are loaded
   useEffect(() => {
@@ -187,8 +198,8 @@ export default function SourcesPage() {
         const distanceFromBottom = scrollHeight - scrollTop - clientHeight
 
         // Load more when within 200px of the bottom
-        if (distanceFromBottom < 200 && !loadingMoreRef.current && hasMoreRef.current) {
-          fetchSources(false)
+        if (distanceFromBottom < 200) {
+          void loadMoreSources()
         }
       }, 100)
     }
@@ -202,10 +213,13 @@ export default function SourcesPage() {
         clearTimeout(scrollTimeout)
       }
     }
-  }, [fetchSources, sources.length])
+  }, [loadMoreSources, sources.length])
 
   const toggleSort = (field: SourceSortField) => {
     setSelectedIndex(0)
+    // The sort effect refetches from the first page; reflect that immediately
+    setLoading(true)
+    setSources([])
     if (sortBy === field) {
       // Toggle order if clicking the same field
       setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')
@@ -473,7 +487,7 @@ export default function SourcesPage() {
         open={sourceDialogOpen}
         onOpenChange={(open) => {
           setSourceDialogOpen(open)
-          if (!open) fetchSources(true)
+          if (!open) void reloadSources()
         }}
       />
     </AppShell>

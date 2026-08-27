@@ -38,16 +38,20 @@ export function InlineEdit({
   const [isSaving, setIsSaving] = useState(false)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
 
+  // Re-seed the draft whenever the saved value changes (adjusting state on a
+  // prop change during render, per the React docs, instead of in an effect).
+  const [prevValue, setPrevValue] = useState(value)
+  if (value !== prevValue) {
+    setPrevValue(value)
+    setEditValue(value)
+  }
+
   useEffect(() => {
     if (isEditing && inputRef.current) {
       inputRef.current.focus()
       inputRef.current.select()
     }
   }, [isEditing])
-
-  useEffect(() => {
-    setEditValue(value)
-  }, [value])
 
   const handleSave = async () => {
     if (editValue.trim() === value.trim()) {

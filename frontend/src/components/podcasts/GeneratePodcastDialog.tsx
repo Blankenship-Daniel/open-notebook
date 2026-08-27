@@ -112,11 +112,13 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     [sourcesQueries]
   )
 
-  // Stable set of notebook IDs that are currently fetching sources
+  // Stable set of notebook IDs that are currently fetching sources. Read from
+  // fetchingKey (one char per query) rather than sourcesQueries so the memo
+  // only recomputes when a fetching flag actually flips.
   const fetchingNotebookIds = useMemo(() => {
     const ids = new Set<string>()
     notebooks.forEach((notebook, index) => {
-      if (sourcesQueries[index]?.isFetching) {
+      if (fetchingKey[index] === '1') {
         ids.add(notebook.id)
       }
     })
@@ -135,14 +137,45 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     return `${sourceIds}::${noteIds}`
   }, [sourcesQueries, notesQueries])
 
-  // Initialise selection defaults when content loads
-  // Using dataKey instead of sourcesQueries/notesQueries to prevent running on every render
-  useEffect(() => {
-    if (!open) {
-      return
-    }
+  const resetState = useCallback(() => {
+    setExpandedNotebooks([])
+    setSelections({})
+    setEpisodeProfileId('')
+    setEpisodeName('')
+    setInstructions('')
+    setTokenCount(0)
+    setCharCount(0)
+  }, [])
 
-    setSelections((prev) => {
+  // The state adjustments below run during render (React's "adjusting state
+  // when a prop changes") instead of in effects, so they land in the same
+  // commit as the change that caused them.
+
+  // Clear everything when the dialog closes
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (!open) {
+      resetState()
+    }
+  }
+
+  // Initialise selection defaults when content loads. Keyed on dataKey
+  // instead of sourcesQueries/notesQueries so it only runs when the set of
+  // loaded IDs changes, not on every useQueries reference change.
+  const [syncedContent, setSyncedContent] = useState<{
+    open: boolean
+    notebooks: typeof notebooks
+    dataKey: string
+  } | null>(null)
+  if (
+    syncedContent === null ||
+    syncedContent.open !== open ||
+    syncedContent.notebooks !== notebooks ||
+    syncedContent.dataKey !== dataKey
+  ) {
+    setSyncedContent({ open, notebooks, dataKey })
+    if (open) setSelections((prev) => {
       let changed = false
       const next = { ...prev }
 
@@ -182,24 +215,21 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
 
       return changed ? next : prev
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, notebooks, dataKey])
+  }
 
-  const resetState = useCallback(() => {
-    setExpandedNotebooks([])
-    setSelections({})
-    setEpisodeProfileId('')
-    setEpisodeName('')
-    setInstructions('')
-    setTokenCount(0)
-    setCharCount(0)
-  }, [])
+  const contextConfigs = useMemo(() => selectionsToContextConfigs(selections), [selections])
+  const hasContextConfigs = contextConfigs.length > 0
 
-  useEffect(() => {
-    if (!open) {
-      resetState()
+  // Counts drop straight to zero when nothing is selected; the stale guard in
+  // the count effect makes sure no in-flight request can resurrect them.
+  const [prevHasContextConfigs, setPrevHasContextConfigs] = useState(hasContextConfigs)
+  if (hasContextConfigs !== prevHasContextConfigs) {
+    setPrevHasContextConfigs(hasContextConfigs)
+    if (!hasContextConfigs) {
+      setTokenCount(0)
+      setCharCount(0)
     }
-  }, [open, resetState])
+  }
 
   // Generation counter: any newer effect run invalidates in-flight count requests,
   // so a slow, stale response can never overwrite a fresher one.
@@ -209,17 +239,11 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
   useEffect(() => {
     const requestId = ++countRequestIdRef.current
 
-    if (!open) {
+    if (!open || contextConfigs.length === 0) {
       return
     }
 
-    const configs = selectionsToContextConfigs(selections)
-
-    if (configs.length === 0) {
-      setTokenCount(0)
-      setCharCount(0)
-      return
-    }
+    const configs = contextConfigs
 
     const timer = setTimeout(async () => {
       try {
@@ -252,7 +276,7 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     }, TOKEN_COUNT_DEBOUNCE_MS)
 
     return () => clearTimeout(timer)
-  }, [open, selections])
+  }, [open, contextConfigs])
 
   const selectedEpisodeProfile = useMemo(() => {
     if (!episodeProfileId) {

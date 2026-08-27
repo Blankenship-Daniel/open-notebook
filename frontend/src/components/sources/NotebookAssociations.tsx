@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { LoaderIcon, BookOpen, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -28,10 +28,12 @@ export function NotebookAssociations({
   const addSources = useAddSourcesToNotebook()
   const removeFromNotebook = useRemoveSourceFromNotebook()
 
-  // Update selected notebooks when current changes (after save)
-  useEffect(() => {
+  // Re-seed the selection when the saved associations change (after save)
+  const [prevCurrentNotebookIds, setPrevCurrentNotebookIds] = useState(currentNotebookIds)
+  if (currentNotebookIds !== prevCurrentNotebookIds) {
+    setPrevCurrentNotebookIds(currentNotebookIds)
     setSelectedNotebookIds(currentNotebookIds)
-  }, [currentNotebookIds])
+  }
 
   const hasChanges = useMemo(() => {
     const current = new Set(currentNotebookIds)

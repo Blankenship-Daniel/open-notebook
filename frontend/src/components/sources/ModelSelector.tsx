@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Select,
   SelectContent,
@@ -41,9 +41,12 @@ export function ModelSelector({
   const { data: models, isLoading } = useModels()
   const { data: defaults } = useModelDefaults()
 
-  useEffect(() => {
+  // Re-seed the dialog's selection when the committed model changes.
+  const [prevCurrentModel, setPrevCurrentModel] = useState(currentModel)
+  if (currentModel !== prevCurrentModel) {
+    setPrevCurrentModel(currentModel)
     setSelectedModel(currentModel || 'default')
-  }, [currentModel])
+  }
 
   // Filter for language models only and sort by name
   const languageModels = useMemo(() => {
@@ -55,11 +58,13 @@ export function ModelSelector({
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [models])
 
+  const defaultChatModelId = defaults?.default_chat_model
   const defaultModel = useMemo(() => {
-    if (!defaults?.default_chat_model) return undefined
-    return languageModels.find(model => model.id === defaults.default_chat_model)
-  }, [defaults?.default_chat_model, languageModels])
+    if (!defaultChatModelId) return undefined
+    return languageModels.find(model => model.id === defaultChatModelId)
+  }, [defaultChatModelId, languageModels])
 
+  const defaultLabel = t('common.default')
   const currentModelName = useMemo(() => {
     if (currentModel) {
       return languageModels.find(model => model.id === currentModel)?.name || currentModel
@@ -67,8 +72,8 @@ export function ModelSelector({
     if (defaultModel) {
       return defaultModel.name
     }
-    return t('common.default')
-  }, [currentModel, languageModels, defaultModel, t('common.default')])
+    return defaultLabel
+  }, [currentModel, languageModels, defaultModel, defaultLabel])
 
   const handleSave = () => {
     onModelChange(selectedModel === 'default' ? undefined : selectedModel)

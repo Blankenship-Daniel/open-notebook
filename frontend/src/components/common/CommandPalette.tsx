@@ -85,7 +85,11 @@ export function CommandPalette() {
       if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
         e.stopPropagation()
+        // The query only exists while the palette is open, so toggling from
+        // either direction can clear it: closing discards the draft and
+        // opening always starts blank.
         setOpen((open) => !open)
+        setQuery('')
       }
     }
 
@@ -94,12 +98,13 @@ export function CommandPalette() {
     return () => document.removeEventListener('keydown', down, true)
   }, [])
 
-  // Reset query when dialog closes
-  useEffect(() => {
-    if (!open) {
+  // Reset query when the dialog closes via the overlay/escape
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) {
       setQuery('')
     }
-  }, [open])
+  }, [])
 
   const handleSelect = useCallback((callback: () => void) => {
     setOpen(false)
@@ -163,7 +168,7 @@ export function CommandPalette() {
   return (
     <CommandDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
       title={t('common.quickActions')}
       description={t('common.quickActionsDesc')}
       className="sm:max-w-lg"

@@ -60,7 +60,10 @@ apiClient.interceptors.response.use(
       // Clear auth and redirect to login
       if (typeof window !== 'undefined') {
         localStorage.removeItem('auth-storage')
-        window.location.href = '/login'
+        // Full navigation (not the App Router) so all in-memory state is
+        // dropped with the token; an absolute URL keeps the destination
+        // unambiguous for the interceptor, which has no router access.
+        window.location.href = new URL('/login', window.location.origin).toString()
       }
     }
     return Promise.reject(error)

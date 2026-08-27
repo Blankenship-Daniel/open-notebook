@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { LoaderIcon, CheckCircleIcon, XCircleIcon } from 'lucide-react'
@@ -125,7 +125,6 @@ export function AddSourceDialog({
     register,
     handleSubmit,
     control,
-    watch,
     setValue,
     formState: { errors },
     reset,
@@ -139,15 +138,33 @@ export function AddSourceDialog({
     },
   })
 
+  // Seed the transformation selection once settings and transformations are
+  // loaded (adjusted during render, per React's "adjusting state when a prop
+  // changes"; the form reset that goes with it is an external-store call and
+  // stays in the effect below). Guarded on the loaded data so the unloaded
+  // `[]` default never counts as a change.
+  const [syncedDefaults, setSyncedDefaults] = useState<{
+    settings: typeof settings
+    transformations: typeof transformations
+    defaultNotebookId: typeof defaultNotebookId
+  } | null>(null)
+  if (
+    settings &&
+    transformations.length > 0 &&
+    (syncedDefaults === null ||
+      syncedDefaults.settings !== settings ||
+      syncedDefaults.transformations !== transformations ||
+      syncedDefaults.defaultNotebookId !== defaultNotebookId)
+  ) {
+    setSyncedDefaults({ settings, transformations, defaultNotebookId })
+    setSelectedTransformations(
+      transformations.filter(t => t.apply_default).map(t => t.id)
+    )
+  }
+
   // Initialize form values when settings and transformations are loaded
   useEffect(() => {
     if (settings && transformations.length > 0) {
-      const defaultTransformations = transformations
-        .filter(t => t.apply_default)
-        .map(t => t.id)
-
-      setSelectedTransformations(defaultTransformations)
-
       // Reset form with proper embed value based on settings
       const embedValue = settings.default_embedding_option === 'always' ||
                          (settings.default_embedding_option === 'ask')
@@ -170,11 +187,12 @@ export function AddSourceDialog({
     }
   }, [])
 
-  const selectedType = watch('type')
-  const watchedUrl = watch('url')
-  const watchedContent = watch('content')
-  const watchedFile = watch('file')
-  const watchedTitle = watch('title')
+  // useWatch (a subscription) instead of watch(): watch() returns values
+  // that React Compiler cannot memoize safely, so it opts the component out.
+  const [selectedType, watchedUrl, watchedContent, watchedFile, watchedTitle] = useWatch({
+    control,
+    name: ['type', 'url', 'content', 'file', 'title'],
+  })
 
   // Batch mode detection
   const { isBatchMode, itemCount, parsedUrls, parsedFiles } = useMemo(() => {
@@ -321,7 +339,10 @@ export function AddSourceDialog({
 
   // Batch submission
   const submitBatch = async (data: CreateSourceFormData): Promise<{ success: number; failed: number }> => {
-    const results = { success: 0, failed: 0 }
+    // Plain counters (not a shared object) so the progress updaters below
+    // capture values, never a mutable reference.
+    let success = 0
+    let failed = 0
     const items: { type: 'url' | 'file'; value: string | File }[] = []
 
     // Collect items to process
@@ -366,20 +387,22 @@ export function AddSourceDialog({
         }
 
         await createSource.mutateAsync(createRequest)
-        results.success++
+        success++
       } catch (error) {
         console.error(`Error creating source for ${itemLabel}:`, error)
-        results.failed++
+        failed++
       }
 
+      const completed = success
+      const failedSoFar = failed
       setBatchProgress(prev => prev ? {
         ...prev,
-        completed: results.success,
-        failed: results.failed,
+        completed,
+        failed: failedSoFar,
       } : null)
     }
 
-    return results
+    return { success, failed }
   }
 
   // Form submission
@@ -542,7 +565,10 @@ export function AddSourceDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="min-w-0">
+        {/* Build the RHF submit handler inside the event, not during render:
+            onSubmit touches timeoutRef, and the compiler can't tell that
+            handleSubmit() defers the call. */}
+        <form onSubmit={(event) => void handleSubmit(onSubmit)(event)} className="min-w-0">
           <WizardContainer
             currentStep={currentStep}
             steps={WIZARD_STEPS}

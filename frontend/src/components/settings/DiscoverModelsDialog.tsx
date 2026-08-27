@@ -51,9 +51,27 @@ export function DiscoverModelsDialog({
     credential.modalities[0] || 'language'
   )
 
+  // Reset all per-open state on open/close transitions (during render, per the
+  // React "adjusting state when a prop changes" pattern). The discovery
+  // request itself is a side effect and stays in the effect below.
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setDiscoveryError(null)
+    } else {
+      setHasDiscovered(false)
+      setDiscoveredModels([])
+      setSelectedModels(new Set())
+      setDiscoveryError(null)
+      setSearchQuery('')
+      setCustomModelSelected(false)
+      setSelectedType(credential.modalities[0] || 'language')
+    }
+  }
+
   useEffect(() => {
     if (open && !hasDiscovered) {
-      setDiscoveryError(null)
       discoverModels.mutate(credential.id, {
         onSuccess: (result) => {
           const seen = new Set<string>()
@@ -73,22 +91,15 @@ export function DiscoverModelsDialog({
         },
       })
     }
-    if (!open) {
-      setHasDiscovered(false)
-      setDiscoveredModels([])
-      setSelectedModels(new Set())
-      setDiscoveryError(null)
-      setSearchQuery('')
-      setCustomModelSelected(false)
-      setSelectedType(credential.modalities[0] || 'language')
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally only fires on open/close
   }, [open])
 
-  // Reset custom selection when search changes
-  useEffect(() => {
+  // Typing in the search box also drops any custom-model selection, since
+  // the custom option is derived from the query text.
+  const handleSearchQueryChange = (value: string) => {
+    setSearchQuery(value)
     setCustomModelSelected(false)
-  }, [searchQuery])
+  }
 
   // Filter discovered models by search query
   const filteredModels = useMemo(() => {
@@ -205,7 +216,7 @@ export function DiscoverModelsDialog({
               className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm placeholder:text-muted-foreground"
               placeholder={t('models.searchOrAddModel')}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchQueryChange(e.target.value)}
             />
 
             {/* Select all / count (only when there are discovered models to select) */}

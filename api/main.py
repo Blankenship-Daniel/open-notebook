@@ -1,7 +1,11 @@
 # Load environment variables
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-load_dotenv()
+# Only the project's own .env - never a parent directory's (python-dotenv's
+# default search walks upward and would pick up unrelated deployment files).
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 # Keep the internal SurrealDB websocket out of any configured HTTP proxy
 # (issue #1160). Must run after load_dotenv() (so a proxy set in .env is
@@ -22,6 +26,7 @@ from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.auth import PasswordAuthMiddleware
+from api.credentials_service import upgrade_legacy_credential_tokens
 from api.middleware import MaxBodySizeMiddleware, get_max_upload_size_bytes
 from api.routers import (
     auth,
@@ -278,6 +283,11 @@ async def lifespan(app: FastAPI):
 
     if not encryption_key_configured:
         await _check_missing_encryption_key()
+    else:
+        try:
+            await upgrade_legacy_credential_tokens()
+        except Exception as e:
+            logger.warning(f"Legacy credential token upgrade skipped: {e}")
 
     logger.success("API initialization completed successfully")
 

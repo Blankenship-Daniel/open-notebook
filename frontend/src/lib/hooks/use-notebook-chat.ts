@@ -55,21 +55,23 @@ export function useNotebookChat({ notebookId, sources, notes, contextSelections 
     enabled: !!notebookId && !!currentSessionId
   })
 
-  // Update messages when current session changes
-  useEffect(() => {
+  // Re-seed the local message list whenever a (new) session payload arrives.
+  // Done during render (React's "adjusting state when a prop changes") so the
+  // streaming appends below keep working on top of the fetched messages.
+  const [prevSession, setPrevSession] = useState(currentSession)
+  if (currentSession !== prevSession) {
+    setPrevSession(currentSession)
     if (currentSession?.messages) {
       setMessages(currentSession.messages)
     }
-  }, [currentSession])
+  }
 
-  // Auto-select most recent session when sessions are loaded
-  useEffect(() => {
-    if (sessions.length > 0 && !currentSessionId) {
-      // Sessions are sorted by created date desc from API
-      const mostRecentSession = sessions[0]
-      setCurrentSessionId(mostRecentSession.id)
-    }
-  }, [sessions, currentSessionId])
+  // Auto-select most recent session when sessions are loaded (sessions are
+  // sorted by created date desc from API). Conditional, so it settles after
+  // one extra render instead of an effect round-trip.
+  if (sessions.length > 0 && !currentSessionId) {
+    setCurrentSessionId(sessions[0].id)
+  }
 
   // Create session mutation
   const createSessionMutation = useMutation({

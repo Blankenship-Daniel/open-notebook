@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import { NotebookHeader } from '../components/NotebookHeader'
@@ -73,24 +73,38 @@ export default function NotebookPage() {
   // Same idea for notes loaded later (notes are binary: included/off).
   const [noteContextDefault, setNoteContextDefault] = useState<NoteContextDefault>('include')
 
-  // Initialize and update selections when sources load or change
-  useEffect(() => {
+  // Fold newly loaded sources/notes into the selections as they arrive. This
+  // runs during render (React's "adjusting state when a prop changes") rather
+  // than in an effect, so the merged selections are available in the same
+  // commit as the data. `sources`/`notes` are memoized by their hooks, so the
+  // identity checks only fire when the data actually changes.
+  const [syncedSources, setSyncedSources] = useState<{
+    sources: typeof sources
+    mode: SourceContextDefault
+  } | null>(null)
+  if (syncedSources?.sources !== sources || syncedSources?.mode !== sourceContextDefault) {
+    setSyncedSources({ sources, mode: sourceContextDefault })
     if (sources && sources.length > 0) {
       setContextSelections(prev => ({
         ...prev,
         sources: computeSourceSelections(prev.sources, sources, sourceContextDefault),
       }))
     }
-  }, [sources, sourceContextDefault])
+  }
 
-  useEffect(() => {
+  const [syncedNotes, setSyncedNotes] = useState<{
+    notes: typeof notes
+    mode: NoteContextDefault
+  } | null>(null)
+  if (syncedNotes?.notes !== notes || syncedNotes?.mode !== noteContextDefault) {
+    setSyncedNotes({ notes, mode: noteContextDefault })
     if (notes && notes.length > 0) {
       setContextSelections(prev => ({
         ...prev,
         notes: computeNoteSelections(prev.notes, notes, noteContextDefault),
       }))
     }
-  }, [notes, noteContextDefault])
+  }
 
   const handleSourceContextModeChange = (sourceId: string, mode: ContextMode) => {
     setContextSelections(prev => ({

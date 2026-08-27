@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -86,6 +86,10 @@ function LogoPebbles({ className }: { className?: string }) {
 
 type CreateTarget = 'source' | 'notebook' | 'podcast'
 
+const subscribeNoop = () => () => {}
+const getIsMac = () => navigator.platform.toLowerCase().includes('mac')
+const getIsMacServer = () => true
+
 export function AppSidebar() {
   const { t } = useTranslation()
   const navigation = getNavigation(t)
@@ -95,12 +99,11 @@ export function AppSidebar() {
   const { openSourceDialog, openNotebookDialog, openPodcastDialog } = useCreateDialogs()
 
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
-  const [isMac, setIsMac] = useState(true) // Default to Mac for SSR
 
-  // Detect platform for keyboard shortcut display
-  useEffect(() => {
-    setIsMac(navigator.platform.toLowerCase().includes('mac'))
-  }, [])
+  // Detect platform for keyboard shortcut display. The platform is an external
+  // value that never changes, so read it via useSyncExternalStore: the server
+  // (and hydration) snapshot defaults to Mac, the client snapshot is the truth.
+  const isMac = useSyncExternalStore(subscribeNoop, getIsMac, getIsMacServer)
 
   const handleCreateSelection = (target: CreateTarget) => {
     setCreateMenuOpen(false)

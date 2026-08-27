@@ -262,6 +262,17 @@ def looks_like_fernet_token(s: str) -> bool:
         return False
 
 
+def is_legacy_token(value: Optional[str]) -> bool:
+    """
+    True when ``value`` is a Fernet token written by an earlier release
+    (un-prefixed, unsalted-SHA-256 key derivation) that should be re-encrypted
+    into the current ``v2:`` format. Plaintext and ``v2:`` values return False.
+    """
+    if not value or value.startswith(TOKEN_VERSION_PREFIX):
+        return False
+    return looks_like_fernet_token(value)
+
+
 def _warn_legacy_token_once() -> None:
     global _LEGACY_WARNING_EMITTED
     if _LEGACY_WARNING_EMITTED:

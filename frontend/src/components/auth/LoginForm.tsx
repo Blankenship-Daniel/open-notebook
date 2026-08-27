@@ -25,7 +25,12 @@ export function LoginForm() {
   const [password, setPassword] = useState('')
   const { login, isLoading, error } = useAuth()
   const { authRequired, checkAuthRequired, hasHydrated, isAuthenticated } = useAuthStore()
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true)
+  // "Checking" resolves either synchronously (the store already knows whether
+  // auth is required and we are not about to redirect) or once the async
+  // probe in the effect below finishes — so it is derived, not stored.
+  const [authProbeFinished, setAuthProbeFinished] = useState(false)
+  const authStatusKnown = authRequired !== null && !(!authRequired && isAuthenticated)
+  const isCheckingAuth = !authProbeFinished && !authStatusKnown
   const [configInfo, setConfigInfo] = useState<{ apiUrl: string; version: string; buildTime: string } | null>(null)
   const router = useRouter()
 
@@ -60,16 +65,14 @@ export function LoginForm() {
         console.error('Error checking auth requirement:', error)
         // On error, assume auth is required to be safe
       } finally {
-        setIsCheckingAuth(false)
+        setAuthProbeFinished(true)
       }
     }
 
-    // If we already know auth status, use it
+    // If we already know auth status, only the redirect is left to do
     if (authRequired !== null) {
       if (!authRequired && isAuthenticated) {
         router.push('/notebooks')
-      } else {
-        setIsCheckingAuth(false)
       }
     } else {
       void checkAuth()

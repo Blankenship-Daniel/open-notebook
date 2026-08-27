@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useDebounce } from 'use-debounce'
 import { Search, Link2, LoaderIcon, FileText, Link as LinkIcon, Upload } from 'lucide-react'
 import {
@@ -29,6 +29,9 @@ interface AddExistingSourceDialogProps {
   onSuccess?: () => void
 }
 
+// Stable empty list so derived values don't churn while nothing is loaded
+const NO_SOURCES: SourceListResponse[] = []
+
 export function AddExistingSourceDialog({
   open,
   onOpenChange,
@@ -39,9 +42,45 @@ export function AddExistingSourceDialog({
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearchQuery] = useDebounce(searchQuery, 300)
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([])
-  const [allSources, setAllSources] = useState<SourceListResponse[]>([])
-  const [filteredSources, setFilteredSources] = useState<SourceListResponse[]>([])
-  const [isSearching, setIsSearching] = useState(false)
+
+  // Loading/searching indicators are derived from what has been fetched
+  // versus what is currently wanted, instead of being flipped by hand around
+  // each request:
+  // - the catalogue is tagged with the "opening" it was loaded for, so every
+  //   open of the dialog reloads it (showing the previous list meanwhile);
+  // - a search result is tagged with the query and catalogue it was computed
+  //   from, so it is stale as soon as either changes.
+  const [openEpoch, setOpenEpoch] = useState(0)
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setOpenEpoch((epoch) => epoch + 1)
+    }
+  }
+  const [catalogue, setCatalogue] = useState<{
+    epoch: number
+    sources: SourceListResponse[]
+  } | null>(null)
+  const [searchResult, setSearchResult] = useState<{
+    query: string
+    base: SourceListResponse[]
+    sources: SourceListResponse[]
+  } | null>(null)
+
+  const allSources = catalogue?.sources ?? NO_SOURCES
+  const isLoadingCatalogue = catalogue?.epoch !== openEpoch
+  const isFiltering = debouncedSearchQuery.trim() !== ''
+  const searchIsCurrent =
+    searchResult !== null &&
+    searchResult.query === debouncedSearchQuery &&
+    searchResult.base === allSources
+  const isSearching = isLoadingCatalogue || (isFiltering && !searchIsCurrent)
+  // While a search is in flight, keep showing the previous results for the
+  // same catalogue (or the whole catalogue if there are none yet).
+  const filteredSources = isFiltering
+    ? (searchResult && searchResult.base === allSources ? searchResult.sources : allSources)
+    : allSources
 
   // Get sources already in this notebook
   const { data: currentNotebookSources } = useSources(notebookId)
@@ -52,86 +91,79 @@ export function AddExistingSourceDialog({
 
   const addSources = useAddSourcesToNotebook()
 
-  const loadAllSources = useCallback(async () => {
-    try {
-      setIsSearching(true)
-      // Use sources API directly to get all sources (max 100 per API limit)
-      const sources = await sourcesApi.list({
-        limit: 100,
-        offset: 0,
-        sort_by: 'created',
-        sort_order: 'desc',
-      })
+  // Load all sources each time the dialog opens
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
 
-      setAllSources(sources)
-      setFilteredSources(sources)
-    } catch (error) {
-      console.error('Error loading sources:', error)
-    } finally {
-      setIsSearching(false)
-    }
-  }, [])
-
-  const performSearch = useCallback(async () => {
-    if (!debouncedSearchQuery.trim()) {
-      // Empty query - show all sources
-      setFilteredSources(allSources)
-      setIsSearching(false)
-      return
+    const loadAllSources = async () => {
+      let sources: SourceListResponse[] | null = null
+      try {
+        // Use sources API directly to get all sources (max 100 per API limit)
+        sources = await sourcesApi.list({
+          limit: 100,
+          offset: 0,
+          sort_by: 'created',
+          sort_order: 'desc',
+        })
+      } catch (error) {
+        console.error('Error loading sources:', error)
+      }
+      if (cancelled) return
+      // On failure keep whatever was shown before, but stop the loading state
+      setCatalogue((prev) => ({ epoch: openEpoch, sources: sources ?? prev?.sources ?? NO_SOURCES }))
     }
 
-    try {
-      setIsSearching(true)
-      const response = await searchApi.search({
-        query: debouncedSearchQuery,
-        type: 'text',
-        search_sources: true,
-        search_notes: false,
-        limit: 100,
-        minimum_score: 0.01,
-      })
+    void loadAllSources()
+    return () => {
+      cancelled = true
+    }
+  }, [open, openEpoch])
 
-      // Since we set search_sources=true and search_notes=false,
-      // the API only returns sources, no need to filter
-      const sources = response.results.map(r => ({
-        id: r.parent_id,
-        title: r.title || 'Untitled',
-        topics: [],
-        asset: null,
-        embedded: false,
-        embedded_chunks: 0,
-        insights_count: 0,
-        created: r.created,
-        updated: r.updated,
-      })) as SourceListResponse[]
+  // Search when the (debounced) query or the catalogue changes
+  useEffect(() => {
+    if (!debouncedSearchQuery.trim()) return
+    let cancelled = false
 
-      setFilteredSources(sources)
-    } catch (error) {
-      console.error('Error searching sources:', error)
-      // On error, fall back to showing all sources
-      setFilteredSources(allSources)
-    } finally {
-      setIsSearching(false)
+    const performSearch = async () => {
+      let sources: SourceListResponse[]
+      try {
+        const response = await searchApi.search({
+          query: debouncedSearchQuery,
+          type: 'text',
+          search_sources: true,
+          search_notes: false,
+          limit: 100,
+          minimum_score: 0.01,
+        })
+
+        // Since we set search_sources=true and search_notes=false,
+        // the API only returns sources, no need to filter
+        sources = response.results.map(r => ({
+          id: r.parent_id,
+          title: r.title || 'Untitled',
+          topics: [],
+          asset: null,
+          embedded: false,
+          embedded_chunks: 0,
+          insights_count: 0,
+          created: r.created,
+          updated: r.updated,
+        })) as SourceListResponse[]
+      } catch (error) {
+        console.error('Error searching sources:', error)
+        // On error, fall back to showing all sources
+        sources = allSources
+      }
+      if (cancelled) return
+      setSearchResult({ query: debouncedSearchQuery, base: allSources, sources })
+    }
+
+    void performSearch()
+    return () => {
+      cancelled = true
     }
   }, [debouncedSearchQuery, allSources])
-
-  // Load all sources initially
-  useEffect(() => {
-    if (open) {
-      loadAllSources()
-    }
-  }, [open, loadAllSources])
-
-  // Filter sources when search query changes
-  useEffect(() => {
-    if (!debouncedSearchQuery) {
-      setFilteredSources(allSources)
-      setIsSearching(false)
-      return
-    }
-
-    performSearch()
-  }, [debouncedSearchQuery, allSources, performSearch])
 
   const handleToggleSource = (sourceId: string) => {
     setSelectedSourceIds(prev =>

@@ -134,12 +134,13 @@ function SourceDetailContentInner({
   const [insights, setInsights] = useState<SourceInsightResponse[]>([])
   const [transformations, setTransformations] = useState<Transformation[]>([])
   const [selectedTransformation, setSelectedTransformation] = useState<string>('')
-  const [loadingInsights, setLoadingInsights] = useState(false)
+  // The initial insights fetch starts on mount (see the effect below), so the
+  // list is loading from the first render onwards.
+  const [loadingInsights, setLoadingInsights] = useState(() => !!sourceId)
   const [creatingInsight, setCreatingInsight] = useState(false)
   const [copied, setCopied] = useState(false)
   const [isEmbedding, setIsEmbedding] = useState(false)
   const [isDownloadingFile, setIsDownloadingFile] = useState(false)
-  const [fileAvailable, setFileAvailable] = useState<boolean | null>(null)
   const [selectedInsight, setSelectedInsight] = useState<SourceInsightResponse | null>(null)
   const [insightToDelete, setInsightToDelete] = useState<string | null>(null)
   const [deletingInsight, setDeletingInsight] = useState(false)
@@ -153,31 +154,47 @@ function SourceDetailContentInner({
   const deleteSource = useDeleteSource()
 
   // file_available comes from the source payload; downloads may flip it later,
-  // so keep it as local state synced from the query data.
-  useEffect(() => {
-    setFileAvailable(typeof source?.file_available === 'boolean' ? source.file_available : null)
-  }, [source?.file_available])
+  // so keep it as local state re-seeded from the query data whenever the
+  // payload value changes (adjusted during render, not in an effect).
+  const sourceFileAvailable = typeof source?.file_available === 'boolean' ? source.file_available : null
+  const [fileAvailable, setFileAvailable] = useState<boolean | null>(sourceFileAvailable)
+  const [prevSourceFileAvailable, setPrevSourceFileAvailable] = useState(sourceFileAvailable)
+  if (sourceFileAvailable !== prevSourceFileAvailable) {
+    setPrevSourceFileAvailable(sourceFileAvailable)
+    setFileAvailable(sourceFileAvailable)
+  }
 
-  const fetchInsights = useCallback(async () => {
-    try {
-      setLoadingInsights(true)
-      const data = await insightsApi.listForSource(sourceId)
-      setInsights(data)
-    } catch (err) {
-      console.error('Failed to fetch insights:', err)
-    } finally {
-      setLoadingInsights(false)
-    }
-  }, [sourceId])
+  // Loads the insight list; callers that want the loading indicator (user
+  // triggered refreshes) go through reloadInsights. The mount effect uses this
+  // directly since loadingInsights already starts as true. See the note on
+  // fetchTransformations for why these are promise chains.
+  const fetchInsights = useCallback(
+    () =>
+      insightsApi
+        .listForSource(sourceId)
+        .then((data) => setInsights(data))
+        .catch((err: unknown) => console.error('Failed to fetch insights:', err))
+        .finally(() => setLoadingInsights(false)),
+    [sourceId]
+  )
 
-  const fetchTransformations = useCallback(async () => {
-    try {
-      const data = await transformationsApi.list()
-      setTransformations(data)
-    } catch (err) {
-      console.error('Failed to fetch transformations:', err)
-    }
-  }, [])
+  const reloadInsights = useCallback(async () => {
+    setLoadingInsights(true)
+    await fetchInsights()
+  }, [fetchInsights])
+
+  // Both loaders resolve state inside promise callbacks (not after an `await`
+  // in the same function body): the API calls are async, so this is the same
+  // control flow, but it keeps the setState calls visibly asynchronous for
+  // the effect that kicks them off on mount.
+  const fetchTransformations = useCallback(
+    () =>
+      transformationsApi
+        .list()
+        .then((data) => setTransformations(data))
+        .catch((err: unknown) => console.error('Failed to fetch transformations:', err)),
+    []
+  )
 
   useEffect(() => {
     if (sourceId) {
@@ -209,7 +226,7 @@ function SourceDetailContentInner({
           intervalMs: 2000
         }).then(success => {
           if (success) {
-            void fetchInsights()
+            void reloadInsights()
             // Invalidate sources queries so notebook page refreshes with updated insights_count
             queryClient.invalidateQueries({ queryKey: ['sources'] })
           }
@@ -219,7 +236,7 @@ function SourceDetailContentInner({
       } else {
         // Fallback: refresh after delay if no command_id
         setTimeout(() => {
-          void fetchInsights()
+          void reloadInsights()
           // Also invalidate sources queries
           queryClient.invalidateQueries({ queryKey: ['sources'] })
         }, 5000)
@@ -241,7 +258,7 @@ function SourceDetailContentInner({
       await insightsApi.delete(insightToDelete)
       toast.success(t('common.success'))
       setInsightToDelete(null)
-      await fetchInsights()
+      await reloadInsights()
     } catch (err) {
       console.error('Failed to delete insight:', err)
       toast.error(t('common.error'))
@@ -833,7 +850,7 @@ function SourceDetailContentInner({
             await insightsApi.delete(insightId)
             toast.success(t('common.success'))
             setSelectedInsight(null)
-            await fetchInsights()
+            await reloadInsights()
           } catch (err) {
             console.error('Failed to delete insight:', err)
             toast.error(t('common.error'))

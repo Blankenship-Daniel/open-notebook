@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -65,11 +65,13 @@ export function SourceInsightDialog({ open, onOpenChange, insight, onDelete }: S
   }
 
   // Reset delete confirmation when dialog closes
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (!open) {
       setShowDeleteConfirm(false)
     }
-  }, [open])
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -25,6 +25,7 @@ from open_notebook.ai.model_discovery import (
 )
 from open_notebook.ai.provider_registry import PROVIDERS
 from open_notebook.config import DATA_FOLDER
+from open_notebook.database.repository import ensure_record_id
 from open_notebook.domain.credential import Credential
 from open_notebook.exceptions import InvalidInputError
 from open_notebook.utils.encryption import get_secret_from_env
@@ -1008,3 +1009,53 @@ async def migrate_from_env() -> dict:
         "not_configured": not_configured,
         "errors": errors,
     }
+
+
+async def upgrade_legacy_credential_tokens() -> int:
+    """
+    Re-encrypt credential API keys stored in the legacy (unsalted SHA-256)
+    token format into the current scrypt-derived ``v2:`` format.
+
+    Runs once at API startup when the encryption key is configured. Rows that
+    fail to decrypt (wrong key) are left untouched and reported; nothing here
+    can block startup - callers should treat exceptions as non-fatal.
+
+    Returns the number of rows upgraded.
+    """
+    from open_notebook.database.repository import repo_query
+    from open_notebook.utils.encryption import (
+        decrypt_value,
+        encrypt_value,
+        is_legacy_token,
+    )
+
+    rows = await repo_query("SELECT id, api_key FROM credential")
+    upgraded = 0
+    failed = 0
+    for row in rows or []:
+        raw = row.get("api_key")
+        if not isinstance(raw, str) or not is_legacy_token(raw):
+            continue
+        try:
+            plaintext = decrypt_value(raw)
+            new_token = encrypt_value(plaintext)
+            await repo_query(
+                "UPDATE $id SET api_key = $api_key",
+                {"id": ensure_record_id(row["id"]), "api_key": new_token},
+            )
+            upgraded += 1
+        except Exception as e:  # wrong key or transient DB error - keep the row
+            failed += 1
+            logger.warning(
+                f"Could not upgrade legacy credential token {row.get('id')}: {e}"
+            )
+    if upgraded:
+        logger.info(
+            f"Upgraded {upgraded} credential token(s) to the v2 encryption format"
+        )
+    if failed:
+        logger.warning(
+            f"{failed} legacy credential token(s) could not be upgraded; "
+            "they still decrypt with the legacy key but will keep warning."
+        )
+    return upgraded

@@ -78,9 +78,27 @@ export default function SearchPage() {
 
   const hasEmbeddingModel = !!modelDefaults?.default_embedding_model
 
-  // Track if we've already auto-triggered from URL params
-  const hasAutoTriggeredRef = useRef(false)
-  const lastUrlParamsRef = useRef({ q: '', mode: '' })
+  // URL params drive the inputs: when they change while on the page (e.g. the
+  // command palette pushes a new query), re-seed the matching input/tab and
+  // arm a new auto-trigger. Done during render (React's "adjusting state when
+  // a prop changes") rather than in an effect. Each arming bumps an epoch;
+  // the trigger effect below records which epoch it has already fired for.
+  const [appliedUrlParams, setAppliedUrlParams] = useState({ q: urlQuery, mode: urlMode })
+  const [autoTriggerEpoch, setAutoTriggerEpoch] = useState(0)
+  if (urlQuery !== appliedUrlParams.q || urlMode !== appliedUrlParams.mode) {
+    setAppliedUrlParams({ q: urlQuery, mode: urlMode })
+    if (urlQuery) {
+      if (urlMode === 'search') {
+        setSearchQuery(urlQuery)
+        setActiveTab('search')
+      } else {
+        setAskQuestion(urlQuery)
+        setActiveTab('ask')
+      }
+      setAutoTriggerEpoch((epoch) => epoch + 1)
+    }
+  }
+  const triggeredEpochRef = useRef(-1)
 
   const handleSearch = useCallback(() => {
     if (!searchQuery.trim()) return
@@ -113,48 +131,22 @@ export default function SearchPage() {
     ask.sendAsk(askQuestion, models)
   }, [askQuestion, modelDefaults, customModels, ask])
 
-  // Auto-trigger search/ask when arriving with URL params
+  // Auto-trigger search/ask when arriving with (or navigating to new) URL params
   useEffect(() => {
-    // Skip if already triggered or no query
-    if (hasAutoTriggeredRef.current || !urlQuery) return
+    // Skip if already triggered for these params or no query
+    if (triggeredEpochRef.current === autoTriggerEpoch || !urlQuery) return
 
     // Wait for models to load before triggering ask
     if (urlMode === 'ask' && modelsLoading) return
 
     if (urlMode === 'search') {
       handleSearch()
-      hasAutoTriggeredRef.current = true
+      triggeredEpochRef.current = autoTriggerEpoch
     } else if (urlMode === 'ask' && modelDefaults?.default_chat_model) {
       handleAsk()
-      hasAutoTriggeredRef.current = true
+      triggeredEpochRef.current = autoTriggerEpoch
     }
-  }, [urlQuery, urlMode, modelsLoading, modelDefaults, handleSearch, handleAsk])
-
-  // Handle URL param changes while on page (e.g., from command palette again)
-  useEffect(() => {
-    const currentQ = searchParams?.get('q') || ''
-    const rawCurrentMode = searchParams?.get('mode')
-    const currentMode = rawCurrentMode === 'search' ? 'search' : 'ask'
-
-    // Check if URL params have changed
-    if (currentQ !== lastUrlParamsRef.current.q || currentMode !== lastUrlParamsRef.current.mode) {
-      lastUrlParamsRef.current = { q: currentQ, mode: currentMode }
-
-      if (currentQ) {
-        // Update state based on mode
-        if (currentMode === 'search') {
-          setSearchQuery(currentQ)
-          setActiveTab('search')
-          // Reset trigger flag so we auto-trigger with new params
-          hasAutoTriggeredRef.current = false
-        } else {
-          setAskQuestion(currentQ)
-          setActiveTab('ask')
-          hasAutoTriggeredRef.current = false
-        }
-      }
-    }
-  }, [searchParams])
+  }, [autoTriggerEpoch, urlQuery, urlMode, modelsLoading, modelDefaults, handleSearch, handleAsk])
 
   return (
     <AppShell>

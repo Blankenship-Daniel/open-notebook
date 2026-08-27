@@ -165,3 +165,33 @@ class TestGetSecretFromEnv:
         monkeypatch.setenv("MY_SECRET_FILE", str(tmp_path))
         with pytest.raises(ConfigurationError):
             get_secret_from_env("MY_SECRET")
+
+
+class TestIsLegacyToken:
+    def test_v2_token_is_not_legacy(self, monkeypatch):
+        from open_notebook.utils import encryption as enc
+
+        monkeypatch.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", "passphrase")
+        enc._reset_cache()
+        assert not enc.is_legacy_token(enc.encrypt_value("secret"))
+
+    def test_legacy_token_is_legacy(self, monkeypatch):
+        from cryptography.fernet import Fernet
+
+        from open_notebook.utils import encryption as enc
+
+        monkeypatch.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", "passphrase")
+        enc._reset_cache()
+        legacy = (
+            Fernet(enc._derive_fernet_key_legacy("passphrase"))
+            .encrypt(b"secret")
+            .decode()
+        )
+        assert enc.is_legacy_token(legacy)
+
+    def test_plaintext_and_empty_are_not_legacy(self):
+        from open_notebook.utils import encryption as enc
+
+        assert not enc.is_legacy_token("sk-plaintext")
+        assert not enc.is_legacy_token("")
+        assert not enc.is_legacy_token(None)

@@ -15,17 +15,9 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
   // Use a ref to track checking status to avoid dependency cycles
   const isCheckingRef = useRef(false)
 
-  const checkConnection = useCallback(async () => {
-    // Prevent re-entry if already checking
-    if (isCheckingRef.current) {
-       return
-    }
-    
-    isCheckingRef.current = true
-    setIsChecking(true)
-    
-    setError(null)
-
+  // The probe itself: fetches config and resolves the checking/error state.
+  // Callers are responsible for marking the check as started.
+  const runCheck = useCallback(async () => {
     // Reset config cache to force a fresh fetch
     resetConfig()
 
@@ -75,10 +67,28 @@ export function ConnectionGuard({ children }: ConnectionGuardProps) {
     }
   }, []) // Empty dependency array - stable callback
 
-  // Check connection on mount
+  // Manual retry: flip back into the checking state, then probe.
+  const checkConnection = useCallback(async () => {
+    // Prevent re-entry if already checking
+    if (isCheckingRef.current) {
+      return
+    }
+
+    isCheckingRef.current = true
+    setIsChecking(true)
+    setError(null)
+    await runCheck()
+  }, [runCheck])
+
+  // Check connection on mount. State already starts as checking/no error, so
+  // only the re-entry guard needs setting before the probe runs.
   useEffect(() => {
-    checkConnection()
-  }, [checkConnection])
+    if (isCheckingRef.current) {
+      return
+    }
+    isCheckingRef.current = true
+    void runCheck()
+  }, [runCheck])
 
   // Add keyboard shortcut for retry (R key)
   useEffect(() => {

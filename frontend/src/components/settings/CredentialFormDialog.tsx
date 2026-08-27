@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
@@ -62,7 +62,23 @@ export function CredentialFormDialog({
   // Modalities
   const [modalities, setModalities] = useState<string[]>([])
 
-  useEffect(() => {
+  // Seed the fields from the dialog target. Re-seeds during render whenever
+  // the target changes (React's "adjusting state when a prop changes").
+  // providerInfo keeps a stable reference for a given provider (react-query
+  // caches the list for the whole session), so this only re-runs when the
+  // dialog target or the fetched registry actually changes.
+  const [prevTarget, setPrevTarget] = useState<{
+    credential: typeof credential
+    provider: typeof provider
+    providerInfo: typeof providerInfo
+  } | null>(null)
+  if (
+    prevTarget === null ||
+    prevTarget.credential !== credential ||
+    prevTarget.provider !== provider ||
+    prevTarget.providerInfo !== providerInfo
+  ) {
+    setPrevTarget({ credential, provider, providerInfo })
     if (credential) {
       setName(credential.name || '')
       setBaseUrl(credential.base_url || '')
@@ -83,10 +99,7 @@ export function CredentialFormDialog({
       setNumCtx('')
       setModalities(providerInfo?.modalities ?? ['language'])
     }
-    // providerInfo keeps a stable reference for a given provider (react-query
-    // caches the list for the whole session), so this only re-runs when the
-    // dialog target or the fetched registry actually changes.
-  }, [credential, provider, providerInfo])
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
