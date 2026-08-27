@@ -1,6 +1,6 @@
 import asyncio
-import sqlite3
-from typing import Annotated, Dict, List, Optional
+import threading
+from typing import Annotated, Any, Dict, List, Optional
 
 from ai_prompter import Prompter
 from langchain_core.messages import SystemMessage
@@ -8,12 +8,13 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.graph.state import CompiledStateGraph
 from typing_extensions import TypedDict
 
 from open_notebook.ai.provision import provision_langchain_model
-from open_notebook.config import LANGGRAPH_CHECKPOINT_FILE
 from open_notebook.domain.notebook import Source, SourceInsight
 from open_notebook.exceptions import OpenNotebookError
+from open_notebook.graphs.chat import get_checkpointer
 from open_notebook.utils import clean_thinking_content
 from open_notebook.utils.context_builder import (
     build_source_context,
@@ -211,16 +212,39 @@ def _format_source_context(context_data: Dict) -> str:
     return format_source_context(context_data)
 
 
-# Create SQLite checkpointer
-conn = sqlite3.connect(
-    LANGGRAPH_CHECKPOINT_FILE,
-    check_same_thread=False,
-)
-memory = SqliteSaver(conn)
+# The checkpointer and compiled graph are created lazily (see graphs/chat.py):
+# importing this module must not open or create the SQLite checkpoint file.
+# The checkpointer is shared with the notebook chat graph - both persist to
+# LANGGRAPH_CHECKPOINT_FILE, so one connection serves both.
+_graph: Optional[CompiledStateGraph] = None
+_graph_lock = threading.Lock()
 
-# Create the StateGraph
-source_chat_state = StateGraph(SourceChatState)
-source_chat_state.add_node("source_chat_agent", call_model_with_source_context)
-source_chat_state.add_edge(START, "source_chat_agent")
-source_chat_state.add_edge("source_chat_agent", END)
-source_chat_graph = source_chat_state.compile(checkpointer=memory)
+
+def build_graph(checkpointer: Optional[SqliteSaver] = None) -> CompiledStateGraph:
+    """Compile the source-chat graph with the given (or the shared) checkpointer."""
+    source_chat_state = StateGraph(SourceChatState)
+    source_chat_state.add_node("source_chat_agent", call_model_with_source_context)
+    source_chat_state.add_edge(START, "source_chat_agent")
+    source_chat_state.add_edge("source_chat_agent", END)
+    return source_chat_state.compile(checkpointer=checkpointer or get_checkpointer())
+
+
+def get_graph() -> CompiledStateGraph:
+    """Return the compiled source-chat graph, building it once on first use."""
+    global _graph
+    if _graph is None:
+        with _graph_lock:
+            if _graph is None:
+                _graph = build_graph()
+    return _graph
+
+
+class _LazySourceChatGraph:
+    """Attribute proxy so ``source_chat_graph`` stays importable as a module
+    attribute (and patchable in tests) without compiling at import time."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(get_graph(), name)
+
+
+source_chat_graph: Any = _LazySourceChatGraph()

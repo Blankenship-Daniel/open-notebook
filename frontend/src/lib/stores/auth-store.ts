@@ -2,7 +2,8 @@ import axios from 'axios'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import apiClient from '@/lib/api/client'
-import { getApiUrl } from '@/lib/config'
+import { getApiUrl, resetConfig } from '@/lib/config'
+import { AUTH_NOT_REQUIRED_TOKEN } from '@/lib/auth-token'
 
 interface AuthState {
   isAuthenticated: boolean
@@ -45,9 +46,10 @@ export const useAuthStore = create<AuthState>()(
           const required = response.data.auth_enabled || false
           set({ authRequired: required })
 
-          // If auth is not required, mark as authenticated
+          // If auth is not required, mark as authenticated. The sentinel is
+          // filtered out by getAuthToken() and never sent as a bearer.
           if (!required) {
-            set({ isAuthenticated: true, token: 'not-required' })
+            set({ isAuthenticated: true, token: AUTH_NOT_REQUIRED_TOKEN })
           }
 
           return required
@@ -94,6 +96,9 @@ export const useAuthStore = create<AuthState>()(
               lastAuthCheck: Date.now(),
               error: null
             })
+            // The cached config was fetched anonymously (no version info);
+            // refetch it with the bearer on next use.
+            resetConfig()
             return true
           } else {
             let errorMessage = 'Authentication failed'
@@ -143,6 +148,8 @@ export const useAuthStore = create<AuthState>()(
           token: null, 
           error: null 
         })
+        // Drop the authenticated config (version info) along with the token.
+        resetConfig()
       },
       
       checkAuth: async () => {
@@ -209,6 +216,10 @@ export const useAuthStore = create<AuthState>()(
       }
     }),
     {
+      // Persisted in localStorage on purpose: the token is the deployment
+      // password, and sessionStorage would log the user out in every new
+      // tab. The mitigation for token theft is the CSP (src/proxy.ts) plus
+      // sanitized markdown rendering, not the storage backend.
       name: 'auth-storage',
       partialize: (state) => ({
         token: state.token,

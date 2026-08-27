@@ -16,6 +16,7 @@ from api.routers._chat_shared import (
     get_source_or_404,
     get_verified_source_session,
 )
+from api.routers._errors import internal_error
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.notebook import ChatSession
 from open_notebook.exceptions import (
@@ -36,11 +37,13 @@ class CreateSourceChatSessionRequest(BaseModel):
         None, description="Optional model override for this session"
     )
 
+
 class UpdateSourceChatSessionRequest(BaseModel):
     title: Optional[str] = Field(None, description="New session title")
     model_override: Optional[str] = Field(
         None, description="Model override for this session"
     )
+
 
 class ContextIndicator(BaseModel):
     sources: List[str] = Field(
@@ -52,6 +55,7 @@ class ContextIndicator(BaseModel):
     notes: List[str] = Field(
         default_factory=list, description="Note IDs used in context"
     )
+
 
 class SourceChatSessionResponse(BaseModel):
     id: str = Field(..., description="Session ID")
@@ -66,6 +70,7 @@ class SourceChatSessionResponse(BaseModel):
         None, description="Number of messages in session"
     )
 
+
 class SourceChatSessionWithMessagesResponse(SourceChatSessionResponse):
     messages: List[ChatMessage] = Field(
         default_factory=list, description="Session messages"
@@ -74,11 +79,13 @@ class SourceChatSessionWithMessagesResponse(SourceChatSessionResponse):
         None, description="Context indicators from last response"
     )
 
+
 class SendMessageRequest(BaseModel):
     message: str = Field(..., description="User message content")
     model_override: Optional[str] = Field(
         None, description="Optional model override for this message"
     )
+
 
 @router.post(
     "/sources/{source_id}/chat/sessions", response_model=SourceChatSessionResponse
@@ -119,9 +126,7 @@ async def create_source_chat_session(
         raise
     except Exception as e:
         logger.error(f"Error creating source chat session: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error creating source chat session: {str(e)}"
-        )
+        raise internal_error(e, "Error creating source chat session")
 
 
 @router.get(
@@ -179,9 +184,7 @@ async def get_source_chat_sessions(source_id: str = Path(..., description="Sourc
         raise
     except Exception as e:
         logger.error(f"Error fetching source chat sessions: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching source chat sessions: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching source chat sessions")
 
 
 @router.get(
@@ -195,9 +198,12 @@ async def get_source_chat_session(
     """Get a specific source chat session with its messages."""
     try:
         # Verify source + session exist and are related (404s otherwise)
-        _full_source_id, _source, full_session_id, session = (
-            await get_verified_source_session(source_id, session_id)
-        )
+        (
+            _full_source_id,
+            _source,
+            full_session_id,
+            session,
+        ) = await get_verified_source_session(source_id, session_id)
 
         # Get session state from LangGraph to retrieve messages
         # Use sync get_state() in a thread since SqliteSaver doesn't support async
@@ -243,9 +249,7 @@ async def get_source_chat_session(
         raise
     except Exception as e:
         logger.error(f"Error fetching source chat session: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching source chat session: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching source chat session")
 
 
 @router.put(
@@ -260,9 +264,12 @@ async def update_source_chat_session(
     """Update source chat session title and/or model override."""
     try:
         # Verify source + session exist and are related (404s otherwise)
-        _full_source_id, _source, full_session_id, session = (
-            await get_verified_source_session(source_id, session_id)
-        )
+        (
+            _full_source_id,
+            _source,
+            full_session_id,
+            session,
+        ) = await get_verified_source_session(source_id, session_id)
 
         # Update session fields
         if request.title is not None:
@@ -292,9 +299,7 @@ async def update_source_chat_session(
         raise
     except Exception as e:
         logger.error(f"Error updating source chat session: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating source chat session: {str(e)}"
-        )
+        raise internal_error(e, "Error updating source chat session")
 
 
 @router.delete(
@@ -307,9 +312,12 @@ async def delete_source_chat_session(
     """Delete a source chat session."""
     try:
         # Verify source + session exist and are related (404s otherwise)
-        _full_source_id, _source, full_session_id, session = (
-            await get_verified_source_session(source_id, session_id)
-        )
+        (
+            _full_source_id,
+            _source,
+            full_session_id,
+            session,
+        ) = await get_verified_source_session(source_id, session_id)
 
         await session.delete()
 
@@ -324,9 +332,7 @@ async def delete_source_chat_session(
         raise
     except Exception as e:
         logger.error(f"Error deleting source chat session: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error deleting source chat session: {str(e)}"
-        )
+        raise internal_error(e, "Error deleting source chat session")
 
 
 async def stream_source_chat_response(
@@ -413,9 +419,12 @@ async def send_message_to_source_chat(
     """Send a message to source chat session with SSE streaming response."""
     try:
         # Verify source + session exist and are related (404s otherwise)
-        full_source_id, _source, full_session_id, session = (
-            await get_verified_source_session(source_id, session_id)
-        )
+        (
+            full_source_id,
+            _source,
+            full_session_id,
+            session,
+        ) = await get_verified_source_session(source_id, session_id)
 
         if not request.message:
             raise HTTPException(status_code=400, detail="Message content is required")
@@ -450,4 +459,4 @@ async def send_message_to_source_chat(
         raise
     except Exception as e:
         logger.error(f"Error sending message to source chat: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error sending message: {str(e)}")
+        raise internal_error(e, "Error sending message")

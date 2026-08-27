@@ -1,7 +1,8 @@
 import asyncio
 import os
+import shutil
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import IO, Any, List, Optional
 
 from content_core import check_file_support
 from fastapi import (
@@ -19,7 +20,6 @@ from pydantic import ValidationError
 from surreal_commands import execute_command_sync, submit_command
 
 from api.command_service import CommandService
-from api.credentials_service import validate_url
 from api.models import (
     AssetModel,
     CreateSourceInsightRequest,
@@ -31,6 +31,7 @@ from api.models import (
     SourceStatusResponse,
     SourceUpdate,
 )
+from api.routers._errors import _truncate_error
 from commands.source_commands import SourceProcessingInput
 from open_notebook.config import UPLOADS_FOLDER
 from open_notebook.database.repository import ensure_record_id, repo_query
@@ -42,6 +43,7 @@ from open_notebook.exceptions import (
     OpenNotebookError,
     UnsupportedTypeException,
 )
+from open_notebook.utils.content_state import validate_content_state
 
 router = APIRouter()
 
@@ -70,18 +72,6 @@ async def _assert_file_supported(file_path: str) -> None:
         if support.identified_type:
             detail = f"{detail} (detected type: {support.identified_type})"
         raise UnsupportedTypeException(detail)
-
-
-def _truncate_error(msg: Optional[str], limit: int = 200) -> Optional[str]:
-    """Cap error text surfaced to clients.
-
-    Command/processing failures can carry arbitrary internal exception text;
-    return at most ``limit`` characters so a raw traceback message can't leak
-    to the API response. ``None`` passes through unchanged.
-    """
-    if not msg:
-        return msg
-    return msg if len(msg) <= limit else msg[:limit] + "…"
 
 
 SOURCE_SORT_FIELDS = {
@@ -156,13 +146,21 @@ def generate_unique_filename(original_filename: str, upload_folder: str) -> str:
             counter += 1
 
 
-def _write_uploaded_file(filename: str, content: bytes) -> str:
+UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+
+
+def _write_uploaded_file(filename: str, source: IO[bytes]) -> str:
     """Sync filesystem work for save_uploaded_file() - run via asyncio.to_thread
-    so a large upload doesn't block the event loop for other requests."""
+    so a large upload doesn't block the event loop for other requests.
+
+    ``source`` is the upload's file object (Starlette spools bodies over 1 MiB
+    to a temp file); it is streamed to the reserved path in 1 MiB chunks so the
+    whole upload is never held in memory as one ``bytes`` object.
+    """
     file_path = generate_unique_filename(filename, UPLOADS_FOLDER)
     try:
         with open(file_path, "wb") as f:
-            f.write(content)
+            shutil.copyfileobj(source, f, UPLOAD_CHUNK_SIZE)
 
         logger.info(f"Saved uploaded file to: {file_path}")
         return file_path
@@ -179,8 +177,10 @@ async def save_uploaded_file(upload_file: UploadFile) -> str:
     if not upload_file.filename:
         raise ValueError("No filename provided")
 
-    content = await upload_file.read()
-    return await asyncio.to_thread(_write_uploaded_file, upload_file.filename, content)
+    await upload_file.seek(0)
+    return await asyncio.to_thread(
+        _write_uploaded_file, upload_file.filename, upload_file.file
+    )
 
 
 def parse_source_form_data(
@@ -428,18 +428,15 @@ async def _build_content_state(
     source_data: SourceCreate, file_path: Optional[str]
 ) -> dict[str, Any]:
     """Validate the type-specific input and build the content_state passed to
-    the processing command. The SSRF and LFI guards live here."""
+    the processing command.
+
+    The SSRF and LFI guards live in ``validate_content_state`` (shared with the
+    ``process_source`` command itself, so they apply on every entry point)."""
     content_state: dict[str, Any] = {}
 
     if source_data.type == "link":
         if not source_data.url:
             raise HTTPException(status_code=400, detail="URL is required for link type")
-        # Block SSRF to internal/metadata addresses before the server ever
-        # fetches this URL (same guard used for provider-credential URLs).
-        try:
-            await validate_url(source_data.url, "source")
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
         content_state["url"] = source_data.url
     elif source_data.type == "upload":
         # Use uploaded file path or provided file_path (backward compatibility)
@@ -449,16 +446,6 @@ async def _build_content_state(
                 status_code=400,
                 detail="File upload or file_path is required for upload type",
             )
-        # Validate file_path is within the uploads directory to prevent LFI
-        uploads_resolved = Path(UPLOADS_FOLDER).resolve()
-        file_resolved = Path(final_file_path).resolve()
-        if not str(file_resolved).startswith(str(uploads_resolved) + os.sep):
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid file path: must be within the uploads directory",
-            )
-        # Reject unsupported files before enqueueing a doomed background job.
-        await _assert_file_supported(final_file_path)
         content_state["file_path"] = final_file_path
         content_state["delete_source"] = source_data.delete_source
     elif source_data.type == "text":
@@ -472,6 +459,16 @@ async def _build_content_state(
             status_code=400,
             detail="Invalid source type. Must be link, upload, or text",
         )
+
+    # Path containment (LFI) + URL/SSRF checks. Rejections are client errors.
+    try:
+        content_state = await validate_content_state(content_state)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if "file_path" in content_state:
+        # Reject unsupported files before enqueueing a doomed background job.
+        await _assert_file_supported(content_state["file_path"])
 
     return content_state
 

@@ -68,6 +68,35 @@ import { useTranslation } from '@/lib/hooks/use-translation'
 import { SourceInsightDialog } from '@/components/sources/SourceInsightDialog'
 import { NotebookAssociations } from '@/components/sources/NotebookAssociations'
 
+// Strict YouTube URL -> video id. The id is interpolated into the embed URL,
+// so it is parsed with `new URL`, the host is allow-listed and the id must
+// be exactly the 11-character YouTube alphabet - nothing else is accepted.
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'])
+const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
+
+export function getYouTubeVideoId(raw: string): string | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  const host = url.hostname.toLowerCase()
+  if (!YOUTUBE_HOSTS.has(host)) return null
+
+  let id: string | null = null
+  if (host === 'youtu.be') {
+    id = url.pathname.split('/')[1] ?? null
+  } else if (url.pathname === '/watch') {
+    id = url.searchParams.get('v')
+  } else {
+    const match = url.pathname.match(/^\/(?:embed|shorts|live|v)\/([^/]+)/)
+    id = match?.[1] ?? null
+  }
+  return id && YOUTUBE_VIDEO_ID.test(id) ? id : null
+}
+
 interface SourceDetailContentProps {
   sourceId: string
   showChatButton?: boolean
@@ -347,19 +376,6 @@ function SourceDetailContentInner({
     }
   }, [externalHref])
 
-  const getYouTubeVideoId = (url: string): string | null => {
-    const patterns = [
-      /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\n?#]+)/,
-      /youtube\.com\/watch\?.*v=([^&\n?#]+)/
-    ]
-
-    for (const pattern of patterns) {
-      const match = url.match(pattern)
-      if (match) return match[1]
-    }
-    return null
-  }
-
   const isYouTubeUrl = useMemo(() => {
     if (!externalHref) return false
     return !!(getYouTubeVideoId(externalHref))
@@ -512,11 +528,17 @@ function SourceDetailContentInner({
               {isYouTubeUrl && youTubeVideoId && (
                 <div className="mb-6">
                   <div className="aspect-video rounded-md overflow-hidden bg-black">
+                    {/* No clipboard-write: the player has no reason to write
+                        our clipboard. sandbox keeps the embed from navigating
+                        this tab or opening non-user-initiated popups;
+                        allow-same-origin is what the player needs to run at
+                        all (it is youtube.com's origin, not ours). */}
                     <iframe
                       src={`https://www.youtube.com/embed/${youTubeVideoId}`}
                       title={t('common.accessibility.ytVideo')}
                       className="w-full h-full"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                      allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
                   </div>

@@ -1,30 +1,18 @@
 import axios, { AxiosResponse } from 'axios'
-import { getApiUrl } from '@/lib/config'
+import { getApiUrl, getApiTimeoutMs } from '@/lib/config'
 import { getAuthToken } from '@/lib/auth-token'
 
-// API client with runtime-configurable base URL
-// The base URL is fetched from the API config endpoint on first request
+// API client with runtime-configurable base URL and timeout.
+// Both are fetched from the runtime config endpoint on first request.
 //
 // Request timeout defaults to 10 minutes (600000ms) to accommodate slow LLM
 // operations (transformations, insights, synchronous chat) on slower hardware
-// (Ollama, LM Studio). Configure it via NEXT_PUBLIC_API_TIMEOUT_MS for models
-// that can take longer than 10 minutes to respond (#880).
-// Note: value is in milliseconds; an explicit 0 disables the timeout entirely.
-// An empty or invalid value falls back to the default (so a present-but-empty
-// env var doesn't accidentally disable timeouts).
-const DEFAULT_API_TIMEOUT_MS = 600000 // 600 seconds = 10 minutes
-const rawTimeout = process.env.NEXT_PUBLIC_API_TIMEOUT_MS
-const parsedTimeout = rawTimeout && rawTimeout.trim() !== '' ? Number(rawTimeout) : NaN
-const apiTimeout = Number.isFinite(parsedTimeout) && parsedTimeout >= 0
-  ? parsedTimeout
-  : DEFAULT_API_TIMEOUT_MS
-
-// Resolved request budget in milliseconds (0 = disabled). Exported so streaming
-// consumers can align their own idle watchdogs to the same configurable budget.
-export const API_TIMEOUT_MS = apiTimeout
-
+// (Ollama, LM Studio). Configure it via OPEN_NOTEBOOK_API_TIMEOUT_MS on the
+// *container* (served through /config - see lib/api-timeout.ts) for models
+// that can take longer than 10 minutes to respond (#880). An explicit 0
+// disables the timeout entirely. Streaming consumers align their idle
+// watchdogs to the same budget via getApiTimeoutMs().
 export const apiClient = axios.create({
-  timeout: apiTimeout,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -39,6 +27,15 @@ apiClient.interceptors.request.use(async (config) => {
     config.baseURL = `${apiUrl}/api`
   }
 
+  // No explicit per-request timeout -> apply the runtime-configured budget
+  // (axios's own default is 0 = disabled, which is what getApiTimeoutMs()
+  // returns when the operator disables it).
+  if (!config.timeout) {
+    config.timeout = getApiTimeoutMs()
+  }
+
+  // getAuthToken() already maps the auth-disabled sentinel ('not-required')
+  // to null, so it is never sent as a bearer credential.
   const token = getAuthToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`

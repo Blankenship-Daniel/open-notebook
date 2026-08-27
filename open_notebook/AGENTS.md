@@ -23,7 +23,7 @@ Normative rules for working on the Python backend. Architecture and design ratio
 
 - All LLM calls in graph nodes go through `provision_langchain_model()` — never instantiate provider clients directly. It auto-upgrades to `large_context_model` above 105,000 tokens (hard-coded threshold).
 - Missing/unconfigured model → raise `ConfigurationError` (not `ValueError`) so the API returns 422.
-- Credential-linked models are preferred; `provision_provider_keys()` is the env-var fallback and **mutates `os.environ`** — be aware in tests.
+- Credential-linked models are preferred; `get_provider_config(provider)` returns the DB-stored credential as an esperanto `config=` dict (no `os.environ` writes). For code that can only read env vars (model discovery), wrap the call in `async with provider_env_scope(provider):`, which sets and restores them.
 - `DefaultModels.get_instance()` intentionally bypasses the singleton cache (fresh DB fetch each call).
 
 ## Graphs (`open_notebook/graphs/`)
@@ -47,8 +47,8 @@ Normative rules for working on the Python backend. Architecture and design ratio
 
 ## Database (`open_notebook/database/`)
 
-- New migration = new file `open_notebook/database/migrations/N.surrealql` (+ `N_down.surrealql`) **and** an edit to `AsyncMigrationManager` — migrations are hard-coded, not auto-discovered. They run automatically on API startup.
-- No connection pooling — each `repo_*` call opens/closes a connection.
+- New migration = new file `open_notebook/database/migrations/N.surrealql` (+ `N_down.surrealql`). Migrations are auto-discovered by number (`discover_migrations()`); gaps or unpaired files fail at startup. They run automatically on API startup.
+- One shared `AsyncSurreal` connection per running event loop (`repository.db_connection()`), reconnecting once on connection errors; call `close_connections()` on shutdown.
 - Transaction-conflict `RuntimeError`s are retriable and logged at DEBUG (don't "fix" the missing stack trace).
 - Read the `snl-development:surrealdb-queries` skill notes / SurrealDB docs before writing SurrealQL.
 

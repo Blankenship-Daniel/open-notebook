@@ -33,6 +33,8 @@ jobs:
         run: uv sync
 
       - name: Run tests with coverage
+        # Fails below the floor in [tool.coverage.report] fail_under
+        # (pyproject.toml); pytest-cov applies it like --cov-fail-under.
         run: uv run pytest tests/ -v --cov=open_notebook --cov=api --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage artifact
@@ -61,6 +63,9 @@ jobs:
 
       - name: Run ruff
         run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
 
   backend-typecheck:
     name: Backend Typecheck

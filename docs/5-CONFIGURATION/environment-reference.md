@@ -11,11 +11,13 @@ Comprehensive list of all environment variables available in Open Notebook.
 | `API_URL` | No | Auto-detected | URL where frontend reaches API (e.g., http://localhost:5055) |
 | `INTERNAL_API_URL` | No | http://localhost:5055 | Internal API URL for Next.js server-side proxying |
 | `API_CLIENT_TIMEOUT` | No | 300 | Client timeout in seconds (how long to wait for API response) |
-| `OPEN_NOTEBOOK_PASSWORD` | No | None | Password to protect Open Notebook instance |
-| `OPEN_NOTEBOOK_ENCRYPTION_KEY` | **Yes** | None | Secret string to encrypt credentials stored in database (any string works). **Required** for the credential system. Supports Docker secrets via `_FILE` suffix. |
+| `OPEN_NOTEBOOK_PASSWORD` | No | None | Password to protect Open Notebook instance. When set, `/docs`, `/redoc` and `/openapi.json` are disabled and repeated wrong passwords from one client IP are throttled (429 + `Retry-After`). Supports Docker secrets via `_FILE` suffix; a missing/empty secret file makes the API reject every request (fail closed) rather than running unauthenticated. |
+| `OPEN_NOTEBOOK_ENCRYPTION_KEY` | **Yes** | None | Secret string to encrypt credentials stored in database (any string works; it is stretched with scrypt into the real key — use a long random value). **Required** for the credential system: the API refuses to start without it once credentials exist in the database. Supports Docker secrets via `_FILE` suffix (a missing/empty file aborts startup). |
 | `FRONTEND_BIND_HOST` | No | `0.0.0.0` (in Docker) | Network interface for Next.js to bind to. Default `0.0.0.0` ensures accessibility from reverse proxies. (Replaces `HOSTNAME`, which container runtimes such as Podman override with the container/pod hostname, causing Next.js to bind to the wrong address) |
 | `API_HOST` | No | `0.0.0.0` (in Docker) | Network interface for the API (uvicorn) to bind to. Set to `::` for IPv6 dual-stack environments (listens on IPv6 and, on Linux defaults, IPv4 too) |
 | `OPEN_NOTEBOOK_MAX_UPLOAD_SIZE_MB` | No | 100 | Maximum request body size (in MB) the API will accept, enforced before auth/routing. Raise this if you need to upload larger audio/video files. A fronting reverse proxy's own limit (e.g. nginx `client_max_body_size`) still applies and should be raised to match. |
+| `OPEN_NOTEBOOK_DATA_DIR` | No | `<repo>/data` (`/app/data` in Docker) | Root folder for uploads, podcast audio, the chat-history SQLite file and the tiktoken cache. Resolved from the installed package location, not the working directory. |
+| `OPEN_NOTEBOOK_CHECK_UPDATES` | No | true | Set to `false` to stop the API from contacting GitHub to check for a newer release (air-gapped deployments). `GET /api/config` then reports no update. |
 
 > **Important**: `OPEN_NOTEBOOK_ENCRYPTION_KEY` is required for storing AI provider credentials via the Settings UI. Without it, you cannot save credentials. If you change or lose this key, all stored credentials become unreadable.
 
@@ -26,8 +28,8 @@ Comprehensive list of all environment variables available in Open Notebook.
 | Variable | Required? | Default | Description |
 |----------|-----------|---------|-------------|
 | `SURREAL_URL` | Yes | ws://surrealdb:8000/rpc | SurrealDB WebSocket connection URL |
-| `SURREAL_USER` | Yes | root | SurrealDB username |
-| `SURREAL_PASSWORD` | Yes | root | SurrealDB password |
+| `SURREAL_USER` | No | root | SurrealDB username |
+| `SURREAL_PASSWORD` | No | root | SurrealDB password (`SURREAL_PASS` is accepted as a legacy alias) |
 | `SURREAL_NAMESPACE` | Yes | open_notebook | SurrealDB namespace |
 | `SURREAL_DATABASE` | Yes | open_notebook | SurrealDB database name |
 
@@ -70,6 +72,8 @@ Comprehensive list of all environment variables available in Open Notebook.
 | Variable | Required? | Default | Description |
 |----------|-----------|---------|-------------|
 | `OPEN_NOTEBOOK_EMBEDDING_BATCH_SIZE` | No | 50 | Number of texts sent per embedding batch. Lower this for CPU-only or stricter OpenAI-compatible embedding providers. |
+| `OPEN_NOTEBOOK_CHUNK_SIZE` | No | 400 | Maximum size of each embedding chunk, in tokens (100-8192 recommended). Restart required. |
+| `OPEN_NOTEBOOK_CHUNK_OVERLAP` | No | 15% of chunk size | Overlap between consecutive chunks, in tokens; must be smaller than `OPEN_NOTEBOOK_CHUNK_SIZE`. Restart required. |
 | `OPEN_NOTEBOOK_MIN_CHUNK_SIZE` | No | 5 | Minimum chunk size in tokens. Chunks below this threshold are dropped before embedding to avoid degenerate single-character fragments that some providers (e.g. llama.cpp) return null embeddings for. Set to `0` to disable filtering. |
 
 ---
@@ -110,7 +114,7 @@ CORS_ORIGINS=https://notebook.example.com
 | `FIRECRAWL_API_URL` | No | None | Base URL of a self-hosted Firecrawl instance (use instead of the hosted service) |
 | `CCORE_FIRECRAWL_PROXY` | No | `auto` | Firecrawl proxy mode to bypass anti-bot protection: `basic`, `stealth`, or `auto` |
 | `CCORE_FIRECRAWL_WAIT_FOR` | No | `3000` | Milliseconds Firecrawl waits for JavaScript to render before capturing the page |
-| `JINA_API_KEY` | No | None | Jina AI API key for web extraction |
+| `JINA_API_KEY` | No | None | Jina AI API key for web extraction. **Note:** with the URL engine on `auto` (the default) every link is sent to `https://r.jina.ai/` first — with or without a key — unless a Firecrawl key is set. Corporate/intranet deployments should pick `simple` or `crawl4ai` in Settings → Content Processing; links resolving to private/loopback addresses are fetched with `simple` automatically while the engine is `auto`. |
 | `CRAWL4AI_API_URL` | No | None | Base URL of a remote Crawl4AI server. Set this to use Crawl4AI without a local install |
 
 ### Optional heavy runtimes (installed on first startup)
@@ -121,6 +125,13 @@ These are **off by default** to keep the image lean. Setting one to `true` makes
 |----------|-----------|---------|-------------|
 | `OPEN_NOTEBOOK_ENABLE_DOCLING` | No | `false` | Install Docling on first startup: unlocks the `docling` document engine, the OCR toggle and image sources. Pulls a large ML stack. |
 | `OPEN_NOTEBOOK_ENABLE_CRAWL4AI` | No | `false` | Install the local Crawl4AI runtime + a Chromium browser on first startup: unlocks the `crawl4ai` URL engine. Not needed if `CRAWL4AI_API_URL` is set. |
+| `UV_DEFAULT_INDEX` | No | `https://pypi.org/simple` (or the `UV_DEFAULT_INDEX` build arg the image was built with) | PyPI index the first-startup installs above download from. Set it to a mirror on networks that block pypi.org. Docker only. |
+
+### Docker: process user
+
+| Variable | Required? | Default | Description |
+|----------|-----------|---------|-------------|
+| `OPEN_NOTEBOOK_RUN_AS_ROOT` | No | auto | Whether the api/worker/frontend processes run as root inside the container. Unset: the entrypoint drops to the unprivileged `app` user (uid 1000) when `/app/data` is writable by it, otherwise stays root and logs why. `true`: always root. `false`: always drop (fails loudly on unwritable volumes). Rootless Podman on Linux: the `chown` remaps the bind-mounted data to a subordinate uid of the host user (use `podman unshare` to access it, or set `true` before first boot to keep it root-owned) — see [Advanced → Running as a non-root user](advanced.md#running-as-a-non-root-user). Docker only. |
 
 **Setup:**
 - Firecrawl: https://firecrawl.dev/

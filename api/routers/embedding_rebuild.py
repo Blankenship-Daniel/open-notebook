@@ -10,6 +10,7 @@ from api.models import (
     RebuildStats,
     RebuildStatusResponse,
 )
+from api.routers._errors import internal_error
 from open_notebook.database.repository import repo_query
 from open_notebook.exceptions import OpenNotebookError
 
@@ -120,9 +121,7 @@ async def start_rebuild(request: RebuildRequest):
     except Exception as e:
         logger.error(f"Failed to start rebuild: {e}")
         logger.exception(e)
-        raise HTTPException(
-            status_code=500, detail=f"Failed to start rebuild operation: {str(e)}"
-        )
+        raise internal_error(e, "Failed to start rebuild operation")
 
 
 @router.get("/rebuild/{command_id}/status", response_model=RebuildStatusResponse)
@@ -194,6 +193,4 @@ async def get_rebuild_status(command_id: str):
     except Exception as e:
         logger.error(f"Failed to get rebuild status: {e}")
         logger.exception(e)
-        raise HTTPException(
-            status_code=500, detail=f"Failed to get rebuild status: {str(e)}"
-        )
+        raise internal_error(e, "Failed to get rebuild status")

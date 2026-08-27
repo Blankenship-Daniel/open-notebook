@@ -682,6 +682,7 @@ export const ptBR = {
     deleteEpisodeTitle: "Excluir episódio?",
     deleteEpisodeDesc: "Isso removerá \"{{name}}\" e seu arquivo de áudio permanentemente.",
     audioUnavailable: "Áudio indisponível",
+    playAudio: "Reproduzir áudio",
     segment: "Segmento",
     speaker: "Locutor",
     profile: "Perfil",

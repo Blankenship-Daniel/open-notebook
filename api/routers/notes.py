@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from loguru import logger
 
 from api.models import NoteCreate, NoteResponse, NoteUpdate
+from api.routers._errors import internal_error
 from open_notebook.domain.notebook import Note
 from open_notebook.exceptions import (
     InvalidInputError,
@@ -49,7 +50,7 @@ async def get_notes(
         raise
     except Exception as e:
         logger.error(f"Error fetching notes: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error fetching notes: {str(e)}")
+        raise internal_error(e, "Error fetching notes")
 
 
 @router.post("/notes", response_model=NoteResponse)
@@ -115,7 +116,7 @@ async def create_note(note_data: NoteCreate):
         raise
     except Exception as e:
         logger.error(f"Error creating note: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error creating note: {str(e)}")
+        raise internal_error(e, "Error creating note")
 
 
 @router.get("/notes/{note_id}", response_model=NoteResponse)
@@ -140,7 +141,7 @@ async def get_note(note_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching note {note_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error fetching note: {str(e)}")
+        raise internal_error(e, "Error fetching note")
 
 
 @router.put("/notes/{note_id}", response_model=NoteResponse)
@@ -183,7 +184,7 @@ async def update_note(note_id: str, note_update: NoteUpdate):
         raise
     except Exception as e:
         logger.error(f"Error updating note {note_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error updating note: {str(e)}")
+        raise internal_error(e, "Error updating note")
 
 
 @router.delete("/notes/{note_id}")
@@ -203,4 +204,4 @@ async def delete_note(note_id: str):
         raise
     except Exception as e:
         logger.error(f"Error deleting note {note_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error deleting note: {str(e)}")
+        raise internal_error(e, "Error deleting note")

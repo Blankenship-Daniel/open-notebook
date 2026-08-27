@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getServerApiTimeoutMs } from '@/lib/api-timeout'
 
 // Basic hostname/IPv4 validation (letters, digits, dots, hyphens) plus a
 // bracketed-IPv6-literal form. Host and X-Forwarded-Proto are client-
@@ -48,29 +49,53 @@ function extractHostname(hostHeader: string): string | null {
  * - API_URL: Where the browser/client should make API requests (public/external URL)
  * - INTERNAL_API_URL: Where Next.js server-side should proxy API requests (internal URL)
  *   Default: http://localhost:5055 (used by Next.js rewrites in next.config.ts)
+ * - OPEN_NOTEBOOK_DIRECT_API: set to "true" to make the browser talk to the API
+ *   port directly (derived from the request's Host header) instead of going
+ *   through the Next.js /api/* rewrite. Off by default.
+ * - OPEN_NOTEBOOK_API_TIMEOUT_MS: request timeout budget, read at request time
+ *   (see lib/api-timeout.ts).
  *
  * Why two different variables?
  * - API_URL: Used by browser clients, can be https://your-domain.com or http://server-ip:5055
  * - INTERNAL_API_URL: Used by Next.js rewrites for server-side proxying, typically http://localhost:5055
  *
- * Auto-detection logic for API_URL:
+ * Resolution for apiUrl:
  * 1. If API_URL env var is set, use it (explicit override)
- * 2. Otherwise, detect from incoming HTTP request headers (zero-config)
- * 3. Fallback to localhost:5055 if detection fails
+ * 2. Otherwise return '' - the browser uses relative URLs, i.e. the Next.js
+ *    rewrite/proxy on the same origin (works behind any reverse proxy or TLS
+ *    terminator, no CORS, no extra exposed port)
+ * 3. Only with OPEN_NOTEBOOK_DIRECT_API=true: derive `${proto}://${host}:5055`
+ *    from the incoming request headers (the historical zero-config behavior).
+ *    Note this trusts a well-formed Host header and hard-codes the API port,
+ *    which is why it is opt-in: behind a TLS reverse proxy it yields
+ *    https://host:5055 and fails, and a DNS-rebinding/phishing chain could
+ *    steer the bearer token to another host. Falls back to localhost:5055
+ *    if detection fails.
  *
  * This allows the same Docker image to work in different deployment scenarios.
  */
 export async function GET(request: NextRequest) {
+  const apiTimeoutMs = getServerApiTimeoutMs()
+
   // Priority 1: Check if API_URL is explicitly set
   const envApiUrl = process.env.API_URL || process.env.NEXT_PUBLIC_API_URL
 
   if (envApiUrl) {
     return NextResponse.json({
       apiUrl: envApiUrl,
+      apiTimeoutMs,
     })
   }
 
-  // Priority 2: Auto-detect from request headers
+  // Priority 2 (default): same-origin via the Next.js rewrite.
+  if (process.env.OPEN_NOTEBOOK_DIRECT_API !== 'true') {
+    return NextResponse.json({
+      apiUrl: '',
+      apiTimeoutMs,
+    })
+  }
+
+  // Priority 3 (opt-in): Auto-detect from request headers
   try {
     // Get the protocol (http or https)
     // Check X-Forwarded-Proto first (for reverse proxies), then fallback to request scheme.
@@ -98,6 +123,7 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json({
           apiUrl,
+          apiTimeoutMs,
         })
       }
 
@@ -107,9 +133,10 @@ export async function GET(request: NextRequest) {
     console.error('[runtime-config] Auto-detection failed:', error)
   }
 
-  // Priority 3: Fallback to localhost
+  // Fallback to localhost
   console.log('[runtime-config] Using fallback: http://localhost:5055')
   return NextResponse.json({
     apiUrl: 'http://localhost:5055',
+    apiTimeoutMs,
   })
 }

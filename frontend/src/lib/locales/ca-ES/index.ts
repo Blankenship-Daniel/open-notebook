@@ -682,6 +682,7 @@ export const caES = {
     deleteEpisodeTitle: "Vols suprimir l'episodi?",
     deleteEpisodeDesc: "Això eliminarà «{{name}}» i el seu fitxer d'àudio de manera permanent.",
     audioUnavailable: "Àudio no disponible",
+    playAudio: "Reprodueix l'àudio",
     segment: "Segment",
     speaker: "Locutor",
     profile: "Perfil",

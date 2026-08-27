@@ -130,7 +130,9 @@ class Model(ObjectModel):
         try:
             return await Credential.get(self.credential)
         except Exception:
-            logger.warning(f"Could not load credential {self.credential} for model {self.id}")
+            logger.warning(
+                f"Could not load credential {self.credential} for model {self.id}"
+            )
             return None
 
 
@@ -192,7 +194,10 @@ class ModelManager:
         ]:
             raise ConfigurationError(f"Invalid model type: {model.type}")
 
-        # Build config from credential if linked, otherwise fall back to env vars
+        # Build config from the linked credential; otherwise from the provider's
+        # stored credential (DB), otherwise leave it empty so esperanto reads
+        # the operator's own environment variables. Secrets travel via
+        # config= only - never through os.environ.
         config: dict = {}
         if model.credential:
             credential = await model.get_credential_obj()
@@ -203,19 +208,19 @@ class ModelManager:
                     f"Using credential '{credential.name}' for model {model.name}"
                 )
             else:
+                # The model is explicitly linked to one credential; do not
+                # silently substitute a different stored credential for it.
                 logger.warning(
                     f"Model {model.id} has credential {model.credential} but it could not be loaded. "
-                    f"Falling back to env vars."
+                    f"Falling back to environment variables."
                 )
-                # Fall back to env var provisioning
-                from open_notebook.ai.key_provider import provision_provider_keys
-
-                await provision_provider_keys(model.provider)
         else:
-            # No credential linked - use env var fallback
-            from open_notebook.ai.key_provider import provision_provider_keys
+            # No credential linked - use the provider's stored credential if any
+            from open_notebook.ai.key_provider import get_provider_config
 
-            await provision_provider_keys(model.provider)
+            config = await get_provider_config(model.provider)
+            if config:
+                await _revalidate_config_urls(config, model.provider)
 
         # anthropic_compatible: esperanto has no such provider name; it maps to
         # the anthropic provider with a custom base_url. Pull config from env when

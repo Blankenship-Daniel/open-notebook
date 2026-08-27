@@ -1,18 +1,23 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 import { EpisodeCard } from './EpisodeCard'
 import type { PodcastEpisode } from '@/lib/types/podcasts'
 
 // useTranslation is mocked globally in setup.ts (t returns the key string)
 
+const apiGet = vi.fn()
 vi.mock('@/lib/api/client', () => ({
-  default: { get: vi.fn() },
+  default: { get: (...args: unknown[]) => apiGet(...args) },
 }))
 
 vi.mock('@/lib/api/podcasts', () => ({
-  resolvePodcastAssetUrl: vi.fn(async () => undefined),
+  resolvePodcastAssetUrl: vi.fn(async (path?: string | null) => (path ? `http://api.test${path}` : null)),
 }))
+
+beforeEach(() => {
+  apiGet.mockReset()
+})
 
 function makeEpisode(overrides: Partial<PodcastEpisode> = {}): PodcastEpisode {
   return {
@@ -133,5 +138,64 @@ describe('EpisodeCard model details', () => {
     )
 
     expect(screen.getAllByText('— / —')).toHaveLength(3)
+  })
+})
+
+describe('EpisodeCard audio', () => {
+  const createObjectURL = vi.fn(() => 'blob:mock-audio')
+  const revokeObjectURL = vi.fn()
+
+  beforeEach(() => {
+    createObjectURL.mockClear()
+    revokeObjectURL.mockClear()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, writable: true, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, writable: true, configurable: true })
+  })
+
+  it('does not download the audio on mount, only on the first play click', async () => {
+    apiGet.mockResolvedValue({ data: new Blob(['audio']) })
+    const { container } = render(
+      <EpisodeCard episode={makeEpisode({ audio_url: '/api/podcasts/episodes/1/audio' })} onDelete={vi.fn()} />
+    )
+
+    expect(apiGet).not.toHaveBeenCalled()
+    expect(container.querySelector('audio')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'podcasts.playAudio' }))
+
+    await waitFor(() => expect(container.querySelector('audio')).not.toBeNull())
+    expect(apiGet).toHaveBeenCalledTimes(1)
+    expect(apiGet).toHaveBeenCalledWith('http://api.test/api/podcasts/episodes/1/audio', { responseType: 'blob' })
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('blob:mock-audio')
+  })
+
+  it('revokes the object URL when the card unmounts before the download resolves', async () => {
+    let resolveGet: (value: { data: Blob }) => void = () => {}
+    apiGet.mockReturnValue(new Promise((resolve) => { resolveGet = resolve }))
+    const { unmount } = render(
+      <EpisodeCard episode={makeEpisode({ audio_url: '/api/podcasts/episodes/1/audio' })} onDelete={vi.fn()} />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'podcasts.playAudio' }))
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1))
+    unmount()
+    resolveGet({ data: new Blob(['audio']) })
+
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-audio'))
+  })
+
+  it('offers no player without a protected audio_url (audio_file alone is not playable)', () => {
+    render(<EpisodeCard episode={makeEpisode({ audio_file: '/data/podcasts/1.mp3' })} onDelete={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'podcasts.playAudio' })).toBeNull()
+    expect(apiGet).not.toHaveBeenCalled()
+  })
+
+  it('shows the unavailable message when the download fails', async () => {
+    apiGet.mockRejectedValue(new Error('403'))
+    render(<EpisodeCard episode={makeEpisode({ audio_url: '/api/podcasts/episodes/1/audio' })} onDelete={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'podcasts.playAudio' }))
+
+    expect(await screen.findByText('podcasts.audioUnavailable')).toBeInTheDocument()
   })
 })

@@ -278,10 +278,15 @@ export function createReferenceLinkComponent(
   const ReferenceLinkComponent = ({
     href,
     children,
+    // react-markdown passes the hast `node`; it must not reach the <a> (React
+    // warns about unknown DOM props and would stringify it).
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    node: _node,
     ...props
   }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
     href?: string
     children?: React.ReactNode
+    node?: unknown
   }) => {
     // Check if this is a reference link (starts with #ref-)
     if (href?.startsWith('#ref-')) {
@@ -443,10 +448,15 @@ export function createCompactReferenceLinkComponent(
   const CompactReferenceLinkComponent = ({
     href,
     children,
+    // react-markdown passes the hast `node`; it must not reach the <a> (React
+    // warns about unknown DOM props and would stringify it).
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    node: _node,
     ...props
   }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
     href?: string
     children?: React.ReactNode
+    node?: unknown
   }) => {
     // Check if this is a reference link (starts with #ref-)
     if (href?.startsWith('#ref-')) {

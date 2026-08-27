@@ -682,6 +682,7 @@ export const ruRU = {
     deleteEpisodeTitle: "Удалить эпизод?",
     deleteEpisodeDesc: "Это навсегда удалит «{{name}}» и его аудиофайл.",
     audioUnavailable: "Аудио недоступно",
+    playAudio: "Воспроизвести аудио",
     segment: "Сегмент",
     speaker: "Говорящий",
     profile: "Профиль",

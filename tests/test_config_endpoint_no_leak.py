@@ -74,3 +74,74 @@ class TestConfigEndpointDoesNotLeakDbErrors:
         depends on."""
         response = client.get("/api/config")
         assert response.status_code != 401
+
+
+class TestConfigEndpointVersionGating:
+    """With a password configured, the version fields are only returned to a
+    caller holding the bearer token; dbStatus stays public for the login page."""
+
+    @pytest.fixture
+    def db_online(self):
+        with patch(
+            "api.routers.config.repo_query",
+            new=AsyncMock(return_value=[{"result": 1}]),
+        ):
+            yield
+
+    def test_anonymous_caller_gets_only_db_status(self, client, db_online, monkeypatch):
+        monkeypatch.setattr(
+            "api.routers.config.get_secret_from_env", lambda _name: "s3cret"
+        )
+        response = client.get("/api/config")
+        assert response.status_code == 200
+        assert response.json() == {"dbStatus": "online"}
+
+    def test_wrong_token_gets_only_db_status(self, client, db_online, monkeypatch):
+        monkeypatch.setattr(
+            "api.routers.config.get_secret_from_env", lambda _name: "s3cret"
+        )
+        response = client.get("/api/config", headers={"Authorization": "Bearer nope"})
+        assert response.status_code == 200
+        assert set(response.json().keys()) == {"dbStatus"}
+
+    def test_valid_bearer_gets_version_fields(self, client, db_online, monkeypatch):
+        monkeypatch.setattr(
+            "api.routers.config.get_secret_from_env", lambda _name: "s3cret"
+        )
+        with patch(
+            "api.routers.config.get_latest_version_cached",
+            new=AsyncMock(return_value=("9.9.9", True)),
+        ):
+            response = client.get(
+                "/api/config", headers={"Authorization": "Bearer s3cret"}
+            )
+        assert response.status_code == 200
+        body = response.json()
+        assert set(body.keys()) == {"version", "latestVersion", "hasUpdate", "dbStatus"}
+        assert body["latestVersion"] == "9.9.9"
+        assert body["hasUpdate"] is True
+
+    def test_misconfigured_secret_fails_closed(self, client, db_online, monkeypatch):
+        from open_notebook.exceptions import ConfigurationError
+
+        def boom(_name):
+            raise ConfigurationError("password file missing")
+
+        monkeypatch.setattr("api.routers.config.get_secret_from_env", boom)
+        response = client.get(
+            "/api/config", headers={"Authorization": "Bearer anything"}
+        )
+        assert response.status_code == 200
+        assert set(response.json().keys()) == {"dbStatus"}
+
+    def test_update_check_can_be_disabled(self, client, db_online, monkeypatch):
+        monkeypatch.setenv("OPEN_NOTEBOOK_CHECK_UPDATES", "false")
+        github = AsyncMock(return_value=("9.9.9", True))
+        with patch("api.routers.config.get_latest_version_cached", new=github):
+            response = client.get("/api/config")
+        assert response.status_code == 200
+        body = response.json()
+        github.assert_not_awaited()
+        assert body["latestVersion"] is None
+        assert body["hasUpdate"] is False
+        assert "version" in body

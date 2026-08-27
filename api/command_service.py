@@ -1,7 +1,15 @@
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
-from surreal_commands import get_command_status, submit_command
+from surreal_commands import command_service, get_command_status, submit_command
+
+from open_notebook.database.repository import ensure_record_id, repo_query
+from open_notebook.exceptions import InvalidInputError, NotFoundError
+
+# Job states surreal-commands writes to the `command` table.
+COMMAND_STATUSES = frozenset({"new", "running", "completed", "failed", "canceled"})
+# States in which a job can still be canceled.
+CANCELABLE_STATUSES = frozenset({"new", "running"})
 
 
 class CommandService:
@@ -74,19 +82,98 @@ class CommandService:
         status_filter: Optional[str] = None,
         limit: int = 50,
     ) -> List[Dict[str, Any]]:
-        """List command jobs with optional filtering"""
-        # This will be implemented with proper SurrealDB queries
-        # For now, return empty list as this is foundation phase
-        return []
+        """List command jobs from the ``command`` table, newest first.
+
+        ``module_filter`` matches the app name, ``command_filter`` the command
+        name and ``status_filter`` one of :data:`COMMAND_STATUSES`. Results
+        omit the (potentially large) ``result`` payload; use
+        :meth:`get_command_status` for a single job's full record.
+        """
+        if status_filter is not None and status_filter not in COMMAND_STATUSES:
+            raise InvalidInputError(
+                f"Invalid status filter '{status_filter}'. "
+                f"Expected one of: {', '.join(sorted(COMMAND_STATUSES))}"
+            )
+        if limit < 1:
+            raise InvalidInputError("limit must be at least 1")
+
+        conditions: List[str] = []
+        params: Dict[str, Any] = {"limit": limit}
+        if module_filter:
+            conditions.append("app = $app")
+            params["app"] = module_filter
+        if command_filter:
+            conditions.append("name = $name")
+            params["name"] = command_filter
+        if status_filter:
+            conditions.append("status = $status")
+            params["status"] = status_filter
+
+        where = f"WHERE {' AND '.join(conditions)} " if conditions else ""
+        rows = await repo_query(
+            "SELECT id, app, name, status, error_message, created, updated "
+            f"FROM command {where}ORDER BY created DESC LIMIT $limit",
+            params,
+        )
+
+        jobs: List[Dict[str, Any]] = []
+        for row in rows or []:
+            jobs.append(
+                {
+                    "job_id": str(row.get("id")),
+                    "app": row.get("app"),
+                    "command": row.get("name"),
+                    "status": row.get("status"),
+                    "error_message": row.get("error_message") or None,
+                    "created": str(row["created"]) if row.get("created") else None,
+                    "updated": str(row["updated"]) if row.get("updated") else None,
+                }
+            )
+        return jobs
 
     @staticmethod
     async def cancel_command_job(job_id: str) -> bool:
-        """Cancel a running command job"""
+        """Mark a job ``canceled``.
+
+        surreal-commands has no way to interrupt a task the worker is already
+        executing, so cancellation is best-effort:
+
+        - ``new`` jobs are skipped by the worker once their status is no
+          longer ``new`` (its LIVE query only dispatches ``new`` records).
+        - ``running`` jobs keep running to completion; the worker overwrites
+          the status with the real outcome (``completed``/``failed``) when the
+          in-flight work finishes.
+
+        Returns ``True`` if the status was set to ``canceled``, ``False`` if
+        the job had already reached a terminal state.
+        """
         try:
-            # Implementation depends on surreal-commands cancellation support
-            # For now, just log the attempt
-            logger.info(f"Attempting to cancel job: {job_id}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to cancel command job: {e}")
-            raise
+            status = await get_command_status(job_id)
+        except ValueError as e:
+            # surreal-commands raises ValueError for an unknown command id
+            raise NotFoundError(f"Command job '{job_id}' not found") from e
+
+        current = (
+            status.status.value
+            if hasattr(status.status, "value")
+            else str(status.status)
+        )
+        if current not in CANCELABLE_STATUSES:
+            logger.info(f"Job {job_id} is already '{current}'; nothing to cancel")
+            return False
+
+        # surreal-commands' own status-update helper (same one the worker uses).
+        await command_service.update_command_result(
+            str(ensure_record_id(job_id)),
+            "canceled",
+            {},
+            "Canceled by user",
+        )
+        if current == "running":
+            logger.info(
+                f"Job {job_id} marked canceled while running; in-flight work will "
+                "finish and the worker will record its final status"
+            )
+        else:
+            logger.info(f"Job {job_id} canceled")
+        return True

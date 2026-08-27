@@ -682,6 +682,7 @@ export const plPL = {
     deleteEpisodeTitle: "Usunąć odcinek?",
     deleteEpisodeDesc: "Spowoduje to trwałe usunięcie „{{name}}” i powiązanego pliku audio.",
     audioUnavailable: "Audio niedostępne",
+    playAudio: "Odtwórz audio",
     segment: "Segment",
     speaker: "Mówca",
     profile: "Profil",

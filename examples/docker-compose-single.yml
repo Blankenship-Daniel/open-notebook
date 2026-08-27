@@ -16,6 +16,14 @@ services:
     volumes:
       - ./notebook_data:/app/data          # Application data
       - ./surreal_single_data:/mydata      # SurrealDB data
+    # Mirrors the image's HEALTHCHECK (API /health); with the in-image FATAL
+    # watchdog, `restart: always` recovers a container whose API never came up.
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:5055/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
     restart: always
     # Single container includes all services: SurrealDB, API, Worker, and Next.js Frontend
     # Access:

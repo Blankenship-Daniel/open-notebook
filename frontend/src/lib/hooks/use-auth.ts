@@ -4,6 +4,10 @@ import { useAuthStore } from '@/lib/stores/auth-store'
 import { useRouter } from 'next/navigation'
 import { useEffect } from 'react'
 
+export function isSafeRedirectPath(path: string): boolean {
+  return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\')
+}
+
 export function useAuth() {
   const router = useRouter()
   const {
@@ -43,8 +47,10 @@ export function useAuth() {
     if (success) {
       // Check if there's a stored redirect path
       const redirectPath = sessionStorage.getItem('redirectAfterLogin')
-      if (redirectPath) {
-        sessionStorage.removeItem('redirectAfterLogin')
+      sessionStorage.removeItem('redirectAfterLogin')
+      // Only follow an app-relative path. '//evil' or 'https://evil' would
+      // be an open redirect; '/\\evil' is treated as '//evil' by browsers.
+      if (redirectPath && isSafeRedirectPath(redirectPath)) {
         router.push(redirectPath)
       } else {
         router.push('/notebooks')

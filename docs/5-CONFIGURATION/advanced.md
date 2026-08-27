@@ -530,6 +530,27 @@ docker stats
 docker compose ps
 ```
 
+### Health Check and Automatic Restart
+
+The image declares a `HEALTHCHECK` that polls the API's `/health` endpoint every 30 s (with a 120 s start period to cover the database wait and migrations on first boot). `docker compose ps` therefore shows `healthy` / `unhealthy` for the app container, and the shipped `docker-compose.yml` repeats the same probe as a `healthcheck:` so other tools see it too.
+
+Inside the container, supervisord runs the API, worker and frontend. If any of them gives up (supervisord's `FATAL` state after repeated failed starts), a small event listener terminates supervisord so the **container exits** — with `restart: always` the orchestrator brings it back instead of leaving a container that is "Up" with a dead API.
+
+### Running as a non-root user
+
+The container starts as root because the entrypoint may need to install the [optional runtimes](environment-reference.md#optional-heavy-runtimes-installed-on-first-startup) (`uv pip install`, `playwright install --with-deps` via apt). Once that is done, the application processes are dropped to an unprivileged user `app` (uid 1000) **when the data volume can be written by that user**:
+
+1. The entrypoint probes whether `app` can write to `/app/data`; if not, it runs `chown -R app:app /app/data` and probes again.
+2. If `app` can write, supervisord runs `api`, `worker` and `frontend` as `app` (the log says so).
+3. If it still cannot (read-only mount, a volume driver that refuses `chown`, ...), the processes run as root and the log explains why. Nothing is broken in that case — it is the same behaviour as before.
+
+**Rootless Podman caveat.** Inside a rootless container the host user is mapped to *root*, so a bind-mounted `./notebook_data` looks root-owned to uid 1000:
+
+- On **Linux**, the `chown` in step 1 succeeds by remapping the files to one of your subordinate uids (typically `100999`). The app then runs unprivileged, but from the host you need `podman unshare` (e.g. `podman unshare ls notebook_data`) to read or edit those files directly. If you prefer the old root-owned layout, set `OPEN_NOTEBOOK_RUN_AS_ROOT=true` **before the first boot** of an image with this feature; to give the files back afterwards run `podman unshare chown -R 0:0 ./notebook_data`.
+- With **Podman machine on macOS/Windows** (virtiofs), the mount is writable by any container uid, the `chown` is a no-op and the host keeps normal ownership — the processes simply run as `app` with no side effects.
+
+`OPEN_NOTEBOOK_RUN_AS_ROOT` overrides the auto-detection: `true` always runs as root (no `chown`, no note), `false` always drops (the app will then fail on its first write if the volume is unwritable). The SurrealDB process in the single-container image always stays root, as `/mydata` is a user bind mount as well.
+
 ### Clean Up
 
 ```bash

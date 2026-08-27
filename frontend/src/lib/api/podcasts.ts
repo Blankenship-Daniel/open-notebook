@@ -12,13 +12,19 @@ import {
 export type EpisodeProfileInput = Omit<EpisodeProfile, 'id'>
 export type SpeakerProfileInput = Omit<SpeakerProfile, 'id'>
 
-export async function resolvePodcastAssetUrl(path?: string | null): Promise<string | undefined> {
+// Resolve a server-provided asset path (e.g. `/api/podcasts/episodes/{id}/audio`)
+// against the configured API origin. The result is fetched with the auth
+// bearer attached, so only paths relative to our own API are accepted: an
+// absolute URL (`https://…`), a scheme-relative one (`//host/…`) or any other
+// scheme would send the deployment password to a foreign host. Returns null
+// for anything that isn't a relative path.
+export async function resolvePodcastAssetUrl(path?: string | null): Promise<string | null> {
   if (!path) {
-    return undefined
+    return null
   }
 
-  if (/^https?:\/\//i.test(path)) {
-    return path
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('//') || path.startsWith('/\\')) {
+    return null
   }
 
   const base = await getApiUrl()

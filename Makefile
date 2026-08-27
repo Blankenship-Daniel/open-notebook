@@ -73,7 +73,7 @@ docker-build-local:
 		-t $(DOCKERHUB_IMAGE):local \
 		.
 	@echo "✅ Built $(DOCKERHUB_IMAGE):$(VERSION) and $(DOCKERHUB_IMAGE):local"
-	@echo "Run with: docker run -p 5055:5055 -p 3000:3000 $(DOCKERHUB_IMAGE):local"
+	@echo "Run with: docker run -p 5055:5055 -p 8502:8502 $(DOCKERHUB_IMAGE):local"
 
 # Build and push version tags ONLY (no latest) for both regular and single images
 docker-push: docker-buildx-prepare
@@ -147,14 +147,16 @@ tag:
 
 
 dev:
-	docker compose -f examples/docker-compose-dev.yml --project-directory . up --build
+	API_RELOAD=true docker compose -f examples/docker-compose-dev.yml --project-directory . up --build
 
 full:
 	docker compose -f examples/docker-compose-full-local.yml --project-directory . up --build
 
 
+# API_RELOAD=true: the API defaults to no hot-reload; these local dev targets
+# opt back in.
 api:
-	uv run --env-file .env run_api.py
+	API_RELOAD=true uv run --env-file .env run_api.py
 
 .PHONY: worker worker-start worker-stop worker-restart
 
@@ -176,17 +178,17 @@ worker-restart: worker-stop
 start-all:
 	@echo "🚀 Starting Open Notebook (Database + API + Worker + Frontend)..."
 	@echo "📊 Starting SurrealDB..."
-	@docker compose -f docker-compose.dev.yml up -d surrealdb
+	@docker compose -f examples/docker-compose-dev.yml --project-directory . up -d surrealdb
 	@sleep 3
 	@echo "🔧 Starting API backend..."
-	@uv run run_api.py &
+	@API_RELOAD=true uv run run_api.py &
 	@sleep 3
 	@echo "⚙️ Starting background worker..."
 	@uv run --env-file .env surreal-commands-worker --import-modules commands --max-tasks "$${OPEN_NOTEBOOK_WORKER_MAX_TASKS:-5}" &
 	@sleep 2
 	@echo "🌐 Starting Next.js frontend..."
 	@echo "✅ All services started!"
-	@echo "📱 Frontend: http://localhost:3000"
+	@echo "📱 Frontend: http://localhost:3000 (npm run dev; the Docker image serves it on 8502)"
 	@echo "🔗 API: http://localhost:5055"
 	@echo "📚 API Docs: http://localhost:5055/docs"
 	cd frontend && npm run dev

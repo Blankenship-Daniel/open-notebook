@@ -8,7 +8,8 @@ All functions raise ValueError for business errors (router converts to HTTPExcep
 """
 
 import os
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict, List, Optional
 
 import httpx
 from loguru import logger
@@ -23,7 +24,9 @@ from open_notebook.ai.model_discovery import (
     fetch_anthropic_model_ids,
 )
 from open_notebook.ai.provider_registry import PROVIDERS
+from open_notebook.config import DATA_FOLDER
 from open_notebook.domain.credential import Credential
+from open_notebook.exceptions import InvalidInputError
 from open_notebook.utils.encryption import get_secret_from_env
 from open_notebook.utils.url_validation import (
     prepare_pinned_http_target,
@@ -64,7 +67,38 @@ def require_encryption_key() -> None:
         )
 
 
-def credential_to_response(cred: Credential, model_count: int = 0) -> CredentialResponse:
+def validate_credentials_path(credentials_path: Optional[str]) -> Optional[str]:
+    """
+    Constrain a Vertex ``credentials_path`` to the data folder.
+
+    The value ends up as the service-account key file esperanto loads, so an
+    unconstrained path would let any API caller point the Vertex identity at
+    any readable file on the host (e.g. the operator's own gcloud ADC file).
+    Same ``resolve()`` + ``startswith(root + os.sep)`` containment the upload
+    paths use. Returns the resolved absolute path, or None for an empty value.
+
+    Raises:
+        InvalidInputError: If the path escapes DATA_FOLDER.
+    """
+    if credentials_path is None or not credentials_path.strip():
+        return None
+    root = Path(DATA_FOLDER).resolve()
+    candidate = Path(credentials_path.strip())
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    resolved = candidate.resolve()
+    if not str(resolved).startswith(str(root) + os.sep):
+        raise InvalidInputError(
+            "credentials_path must point to a file inside the data folder "
+            f"({DATA_FOLDER}). Copy the service-account key there and reference it "
+            "by that path."
+        )
+    return str(resolved)
+
+
+def credential_to_response(
+    cred: Credential, model_count: int = 0
+) -> CredentialResponse:
     """Convert a Credential domain object to API response."""
     return CredentialResponse(
         id=cred.id or "",
@@ -338,17 +372,27 @@ async def test_credential(credential_id: str) -> dict:
             )
             lc_model = model.to_langchain()
             await lc_model.ainvoke("Hi")
-            return {"provider": provider, "success": True, "message": "Connection successful"}
+            return {
+                "provider": provider,
+                "success": True,
+                "message": "Connection successful",
+            }
 
         elif test_type == "embedding":
             embedding_model = AIFactory.create_embedding(
                 model_name=test_model, provider=provider, config=config
             )
             await embedding_model.aembed(["test"])
-            return {"provider": provider, "success": True, "message": "Connection successful"}
+            return {
+                "provider": provider,
+                "success": True,
+                "message": "Connection successful",
+            }
 
         elif test_type == "text_to_speech":
-            AIFactory.create_text_to_speech(model_name=test_model, provider=provider, config=config)
+            AIFactory.create_text_to_speech(
+                model_name=test_model, provider=provider, config=config
+            )
             return {
                 "provider": provider,
                 "success": True,
@@ -363,7 +407,9 @@ async def test_credential(credential_id: str) -> dict:
 
     except Exception as e:
         if provider == "vertex" and _is_vertex_credentials_file_error(e):
-            logger.debug(f"Vertex credentials file error for credential {credential_id}: {e}")
+            logger.debug(
+                f"Vertex credentials file error for credential {credential_id}: {e}"
+            )
             return {
                 "provider": provider,
                 "success": False,
@@ -396,33 +442,47 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
     # Static model lists for providers without a listing API
     STATIC_MODELS: Dict[str, List[str]] = {
         "voyage": [
-            "voyage-3", "voyage-3-lite", "voyage-code-3",
-            "voyage-finance-2", "voyage-law-2", "voyage-multilingual-2",
+            "voyage-3",
+            "voyage-3-lite",
+            "voyage-code-3",
+            "voyage-finance-2",
+            "voyage-law-2",
+            "voyage-multilingual-2",
         ],
         "elevenlabs": [
-            "eleven_multilingual_v2", "eleven_turbo_v2_5",
-            "eleven_turbo_v2", "eleven_monolingual_v1",
+            "eleven_multilingual_v2",
+            "eleven_turbo_v2_5",
+            "eleven_turbo_v2",
+            "eleven_monolingual_v1",
             "scribe_v1",  # speech-to-text
         ],
         "deepgram": [
             # TTS (Aura) voices
-            "aura-2-thalia-en", "aura-2-andromeda-en", "aura-2-helena-en",
-            "aura-2-apollo-en", "aura-2-arcas-en", "aura-2-asteria-en",
-            "aura-2-athena-en", "aura-2-hera-en", "aura-2-hermes-en",
+            "aura-2-thalia-en",
+            "aura-2-andromeda-en",
+            "aura-2-helena-en",
+            "aura-2-apollo-en",
+            "aura-2-arcas-en",
+            "aura-2-asteria-en",
+            "aura-2-athena-en",
+            "aura-2-hera-en",
+            "aura-2-hermes-en",
             "aura-2-atlas-en",
             # STT (Nova / Whisper) transcription models
-            "nova-3", "nova-2", "whisper-large", "whisper-medium",
-            "whisper-small", "whisper-base", "whisper-tiny",
+            "nova-3",
+            "nova-2",
+            "whisper-large",
+            "whisper-medium",
+            "whisper-small",
+            "whisper-base",
+            "whisper-tiny",
         ],
     }
 
     if provider in STATIC_MODELS:
         if not api_key and provider != "ollama":
             return []
-        return [
-            {"name": m, "provider": provider}
-            for m in STATIC_MODELS[provider]
-        ]
+        return [{"name": m, "provider": provider} for m in STATIC_MODELS[provider]]
 
     if provider == "anthropic":
         if not api_key:
@@ -539,9 +599,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
     if provider == "omlx":
         omlx_url = base_url or "http://localhost:11435/v1"
         try:
-            target = await prepare_pinned_http_target(
-                models_endpoint(omlx_url), "omlx"
-            )
+            target = await prepare_pinned_http_target(models_endpoint(omlx_url), "omlx")
             headers = dict(target.headers)
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
@@ -888,7 +946,9 @@ async def migrate_from_env() -> dict:
                 not_configured.append(provider)
                 continue
 
-            logger.info(f"[{provider}] Env vars detected, checking for existing credentials")
+            logger.info(
+                f"[{provider}] Env vars detected, checking for existing credentials"
+            )
 
             existing = await Credential.get_by_provider(provider)
             if existing:

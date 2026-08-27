@@ -4,9 +4,17 @@
  */
 
 import { AppConfig, BackendConfigResponse } from '@/lib/types/config'
+import { DEFAULT_API_TIMEOUT_MS, parseApiTimeoutMs } from '@/lib/api-timeout'
+import { getAuthToken } from '@/lib/auth-token'
 
-// Build timestamp for debugging - set at build time
-const BUILD_TIME = new Date().toISOString()
+/** Placeholder for the API version while the caller is not authenticated. */
+export const UNKNOWN_VERSION = 'unknown'
+
+// Build timestamp for debugging. Injected by the Docker build as
+// NEXT_PUBLIC_BUILD_TIME (inlined by `next build`); 'unknown' when unset or
+// empty (local builds). It used to be `new Date()`, which evaluated at page
+// load, so it never described the build.
+const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME || 'unknown'
 
 let config: AppConfig | null = null
 let configPromise: Promise<AppConfig> | null = null
@@ -68,6 +76,7 @@ async function fetchConfig(): Promise<AppConfig> {
   // This allows API_URL to be set at runtime (not baked into build)
   // Note: Endpoint is at /config (not /api/config) to avoid reverse proxy conflicts
   let runtimeApiUrl: string | null = null
+  let runtimeTimeoutMs: number | null = null
   try {
     if (isDev) console.log('🔧 [Config] Attempting to fetch runtime config from /config endpoint...')
     const runtimeResponse = await fetch('/config', {
@@ -76,6 +85,7 @@ async function fetchConfig(): Promise<AppConfig> {
     if (runtimeResponse.ok) {
       const runtimeData = await runtimeResponse.json()
       runtimeApiUrl = runtimeData.apiUrl
+      runtimeTimeoutMs = parseApiTimeoutMs(runtimeData.apiTimeoutMs)
       // Treat empty string as "not set" to allow fallback to env var or default
       if (runtimeApiUrl === '') {
         runtimeApiUrl = null
@@ -103,6 +113,11 @@ async function fetchConfig(): Promise<AppConfig> {
   // Priority: Runtime config > Build-time env var > Smart default
   // Note: runtimeApiUrl must be checked against null explicitly as empty string might be valid if intended (though we treat '' as null above)
   const baseUrl = runtimeApiUrl !== null && runtimeApiUrl !== undefined ? runtimeApiUrl : (envApiUrl || defaultApiUrl)
+
+  // Same priority for the request timeout: runtime (/config) > build-time
+  // NEXT_PUBLIC_API_TIMEOUT_MS (legacy, inlined) > default.
+  const apiTimeoutMs =
+    runtimeTimeoutMs ?? parseApiTimeoutMs(process.env.NEXT_PUBLIC_API_TIMEOUT_MS) ?? DEFAULT_API_TIMEOUT_MS
   if (isDev) {
     console.log('🔧 [Config] Final base URL to try:', baseUrl)
     console.log('🔧 [Config] Selection priority: runtime=' + (runtimeApiUrl ? '✅' : '❌') +
@@ -112,16 +127,22 @@ async function fetchConfig(): Promise<AppConfig> {
 
   try {
     if (isDev) console.log('🔧 [Config] Fetching backend config from:', `${baseUrl}/api/config`)
-    // Try to fetch runtime config from backend API
-    const response = await fetch(`${baseUrl}/api/config`, {
-      cache: 'no-store',
-    })
+    // Try to fetch runtime config from backend API. Deliberately a raw
+    // fetch (apiClient depends on getApiUrl(), so it can't be used here).
+    // The bearer is attached when one is stored because /api/config only
+    // returns version info to authenticated callers; a rejected token is
+    // retried anonymously so a stale password never reads as "API
+    // unreachable" - the store's checkAuth() handles the actual logout.
+    // The auth store calls resetConfig() on login/logout so the cached
+    // config is refetched with the right credentials.
+    const response = await fetchBackendConfig(baseUrl)
 
     if (response.ok) {
       const data: BackendConfigResponse = await response.json()
       config = {
         apiUrl: baseUrl, // Use baseUrl from runtime-config (Python no longer returns this)
-        version: data.version || 'unknown',
+        apiTimeoutMs,
+        version: data.version || UNKNOWN_VERSION,
         buildTime: BUILD_TIME,
         latestVersion: data.latestVersion || null,
         hasUpdate: data.hasUpdate || false,
@@ -137,6 +158,32 @@ async function fetchConfig(): Promise<AppConfig> {
     // Don't log error here - ConnectionGuard will display it with proper UI
     throw error
   }
+}
+
+async function fetchBackendConfig(baseUrl: string): Promise<Response> {
+  const url = `${baseUrl}/api/config`
+  const token = getAuthToken()
+  if (!token) {
+    return fetch(url, { cache: 'no-store' })
+  }
+  const response = await fetch(url, {
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (response.status === 401 || response.status === 403) {
+    return fetch(url, { cache: 'no-store' })
+  }
+  return response
+}
+
+/**
+ * Synchronous accessor for the request timeout budget (ms, 0 = disabled).
+ * ConnectionGuard resolves the config before any page renders, so by the time
+ * a request or SSE watchdog needs this the runtime value is cached; before
+ * that it falls back to the default.
+ */
+export function getApiTimeoutMs(): number {
+  return config?.apiTimeoutMs ?? DEFAULT_API_TIMEOUT_MS
 }
 
 /**

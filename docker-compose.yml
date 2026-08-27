@@ -53,9 +53,29 @@ services:
       # (default 5). Set to 1 for sequential processing on single-GPU / local
       # LLM setups to avoid overloading the model with parallel requests.
       # - OPEN_NOTEBOOK_WORKER_MAX_TASKS=1
+
+      # OPTIONAL: privilege drop. By default the api/worker/frontend processes
+      # run as the unprivileged `app` user (uid 1000): the entrypoint chowns
+      # ./notebook_data to it when needed and falls back to root if the volume
+      # still is not writable. Rootless Podman on Linux: that chown remaps the
+      # files to a subordinate uid (access them with `podman unshare`); set
+      # true before the first boot to keep them root-owned. See
+      # docs/5-CONFIGURATION/advanced.md#running-as-a-non-root-user.
+      # - OPEN_NOTEBOOK_RUN_AS_ROOT=true
     volumes:
       - ./notebook_data:/app/data
     depends_on:
-      - surrealdb
+      surrealdb:
+        condition: service_started
+    # Mirrors the image's HEALTHCHECK (API /health). A container whose API
+    # never comes up shows as `unhealthy` in `docker compose ps`; combined with
+    # the in-image FATAL watchdog (supervisord exits when a program gives up),
+    # `restart: always` brings it back instead of leaving it "Up" but dead.
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:5055/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
     restart: always
     pull_policy: always

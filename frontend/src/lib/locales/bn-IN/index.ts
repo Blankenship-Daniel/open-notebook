@@ -682,6 +682,7 @@ export const bnIN = {
     deleteEpisodeTitle: "এপিসোড মুছে ফেলবেন?",
     deleteEpisodeDesc: "এটি \"{{name}}\" এবং এর অডিও ফাইল স্থায়ীভাবে সরিয়ে দেবে।",
     audioUnavailable: "অডিও উপলব্ধ নয়",
+    playAudio: "অডিও চালান",
     segment: "সেগমেন্ট",
     speaker: "স্পিকার",
     profile: "প্রোফাইল",

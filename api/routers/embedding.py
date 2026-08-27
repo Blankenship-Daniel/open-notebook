@@ -3,6 +3,7 @@ from loguru import logger
 
 from api.command_service import CommandService
 from api.models import EmbedRequest, EmbedResponse
+from api.routers._errors import internal_error
 from open_notebook.ai.models import model_manager
 from open_notebook.domain.notebook import Note, Source
 from open_notebook.exceptions import (
@@ -68,9 +69,7 @@ async def embed_content(embed_request: EmbedRequest):
 
             except Exception as e:
                 logger.error(f"Failed to submit async embedding command: {e}")
-                raise HTTPException(
-                    status_code=500, detail=f"Failed to queue embedding: {str(e)}"
-                )
+                raise internal_error(e, "Failed to queue embedding")
 
         else:
             # DOMAIN MODEL PATH: Submit job via domain model convenience methods
@@ -124,6 +123,4 @@ async def embed_content(embed_request: EmbedRequest):
         logger.error(
             f"Error embedding {embed_request.item_type} {embed_request.item_id}: {str(e)}"
         )
-        raise HTTPException(
-            status_code=500, detail=f"Error embedding content: {str(e)}"
-        )
+        raise internal_error(e, "Error embedding content")

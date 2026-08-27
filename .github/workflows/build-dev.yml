@@ -45,7 +45,10 @@ jobs:
         id: version
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          # The value flows into later steps (including on fork PRs); only
+          # accept a plain version string so it can never carry shell syntax.
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]] || { echo "::error::invalid version '$VERSION' in pyproject.toml"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
       - name: Check environment
@@ -56,19 +59,19 @@ jobs:
         run: |
           # Check for Docker Hub credentials
           if [[ -n "$SECRET_DOCKER_USERNAME" && -n "$SECRET_DOCKER_PASSWORD" ]]; then
-            echo "has_dockerhub_secrets=true" >> $GITHUB_OUTPUT
+            echo "has_dockerhub_secrets=true" >> "$GITHUB_OUTPUT"
             echo "Docker Hub credentials available"
           else
-            echo "has_dockerhub_secrets=false" >> $GITHUB_OUTPUT
+            echo "has_dockerhub_secrets=false" >> "$GITHUB_OUTPUT"
             echo "Docker Hub credentials not available"
           fi
 
           # Check if this is a push to main (not a PR)
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
-            echo "is_push_to_main=true" >> $GITHUB_OUTPUT
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo "is_push_to_main=true" >> "$GITHUB_OUTPUT"
             echo "This is a push to main - will publish v1-dev tags"
           else
-            echo "is_push_to_main=false" >> $GITHUB_OUTPUT
+            echo "is_push_to_main=false" >> "$GITHUB_OUTPUT"
             echo "This is a PR or manual run - test build only"
           fi
 
@@ -83,6 +86,7 @@ jobs:
       pull-requests: read
     outputs:
       image: ${{ steps.filter.outputs.image }}
+      container: ${{ steps.filter.outputs.container }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -92,8 +96,14 @@ jobs:
         id: filter
         with:
           filters: |
+            # Anything that changes the runtime image.
             image:
               - 'Dockerfile*'
+              - '.dockerignore'
+              - 'supervisord*'
+              - 'scripts/docker-entrypoint.sh'
+              - 'scripts/wait-for-api.sh'
+              - 'scripts/supervisor_fatal_exit.py'
               - 'pyproject.toml'
               - 'uv.lock'
               - 'open_notebook/**'
@@ -101,6 +111,14 @@ jobs:
               - 'commands/**'
               - 'frontend/**'
               - '.github/workflows/build-dev.yml'
+            # Container plumbing shared with the single-container variant:
+            # these also trigger a PR build of `--target single`.
+            container:
+              - 'Dockerfile*'
+              - 'supervisord*'
+              - 'scripts/docker-entrypoint.sh'
+              - 'scripts/wait-for-api.sh'
+              - 'scripts/supervisor_fatal_exit.py'
 
   # The job always runs (so the required `build-regular` check always reports),
   # but every build step is gated on: push to main OR the PR touched an
@@ -158,21 +176,38 @@ jobs:
       - name: Prepare Docker tags
         id: tags
         if: needs.extract-version.outputs.is_push_to_main == 'true' || needs.changes.outputs.image == 'true'
+        env:
+          ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
+          ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          IS_PUSH_TO_MAIN: ${{ needs.extract-version.outputs.is_push_to_main }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
+          INPUT_PLATFORM: ${{ github.event.inputs.platform || 'linux/amd64' }}
         run: |
-          if [[ "${{ needs.extract-version.outputs.is_push_to_main }}" == "true" ]]; then
+          if [[ "$IS_PUSH_TO_MAIN" == "true" ]]; then
             # Push to main: build and push v1-dev tags
-            TAGS="${{ env.GHCR_IMAGE }}:v1-dev"
-            if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-              TAGS="${TAGS},${{ env.DOCKERHUB_IMAGE }}:v1-dev"
+            TAGS="$ENV_GHCR_IMAGE:v1-dev"
+            if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+              TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:v1-dev"
             fi
-            echo "tags=${TAGS}" >> $GITHUB_OUTPUT
-            echo "push=true" >> $GITHUB_OUTPUT
-            echo "platforms=linux/amd64,linux/arm64" >> $GITHUB_OUTPUT
+            {
+              echo "tags=${TAGS}"
+              echo "push=true"
+              echo "load=false"
+              echo "platforms=linux/amd64,linux/arm64"
+            } >> "$GITHUB_OUTPUT"
           else
-            # PR or manual: test build only
-            echo "tags=${{ env.DOCKERHUB_IMAGE }}:${{ needs.extract-version.outputs.version }}-dev" >> $GITHUB_OUTPUT
-            echo "push=false" >> $GITHUB_OUTPUT
-            echo "platforms=${{ github.event.inputs.platform || 'linux/amd64' }}" >> $GITHUB_OUTPUT
+            # PR or manual: test build only. A single-platform build is loaded
+            # into the local daemon so it can be smoke-tested; a multi-platform
+            # manual build cannot be loaded and is build-only.
+            LOAD=false
+            if [[ "$INPUT_PLATFORM" == "linux/amd64" ]]; then LOAD=true; fi
+            {
+              echo "tags=$ENV_DOCKERHUB_IMAGE:$VERSION-dev"
+              echo "push=false"
+              echo "load=$LOAD"
+              echo "platforms=$INPUT_PLATFORM"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build and push regular image
@@ -184,6 +219,7 @@ jobs:
           target: runtime
           platforms: ${{ steps.tags.outputs.platforms }}
           push: ${{ steps.tags.outputs.push }}
+          load: ${{ steps.tags.outputs.load }}
           tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=local,src=/tmp/.buildx-cache-dev
           cache-to: type=local,dest=/tmp/.buildx-cache-dev-new,mode=max
@@ -194,16 +230,51 @@ jobs:
           rm -rf /tmp/.buildx-cache-dev
           mv /tmp/.buildx-cache-dev-new /tmp/.buildx-cache-dev
 
+      # Actually start the image: catches "builds but cannot boot" failures
+      # (node/glibc drift, broken venv, import errors) that a plain build passes.
+      - name: Smoke-test the built image (PR)
+        if: steps.tags.outputs.load == 'true'
+        env:
+          IMAGE: ${{ env.DOCKERHUB_IMAGE }}:${{ needs.extract-version.outputs.version }}-dev
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c 'node --version && uv --version && /app/.venv/bin/python -c "import api.main" && /usr/bin/python3 -c "import supervisor.options as o; p=o.ServerOptions(); p.configfile=\"/etc/supervisor/conf.d/supervisord.conf\"; p.realize([]); print(\"supervisord config ok\")"'
+
+      - name: Pull the published image (main)
+        if: needs.extract-version.outputs.is_push_to_main == 'true'
+        env:
+          IMAGE: ${{ env.GHCR_IMAGE }}:v1-dev
+        run: docker pull "$IMAGE"
+
+      - name: Smoke-test the published image (main)
+        if: needs.extract-version.outputs.is_push_to_main == 'true'
+        env:
+          IMAGE: ${{ env.GHCR_IMAGE }}:v1-dev
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c 'node --version && uv --version && /app/.venv/bin/python -c "import api.main"'
+
+      # Full boot: empty DB -> migrations -> worker processes a source -> UI and
+      # nginx-proxied /config respond. Needs only docker compose, curl and
+      # python3 (all on ubuntu-latest); no secrets or external services.
+      - name: Release-style fresh-install test (main)
+        if: needs.extract-version.outputs.is_push_to_main == 'true'
+        timeout-minutes: 15
+        env:
+          IMAGE: ${{ env.GHCR_IMAGE }}:v1-dev
+        run: bash scripts/release-test/release-image-test.sh fresh "$IMAGE"
+
+  # Single-container variant. Pushed (multi-arch) on every push to main; on PRs
+  # it is built for amd64 only, never pushed, when the container plumbing
+  # (Dockerfile*, supervisord*, entrypoint scripts) changed.
   build-single:
-    needs: extract-version
-    # Only build single image on push to main
-    if: needs.extract-version.outputs.is_push_to_main == 'true'
+    needs: [extract-version, changes]
+    if: needs.extract-version.outputs.is_push_to_main == 'true' || needs.changes.outputs.container == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
       - name: Free up disk space
+        if: needs.extract-version.outputs.is_push_to_main == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /usr/local/lib/android
@@ -216,6 +287,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Login to GitHub Container Registry
+        if: needs.extract-version.outputs.is_push_to_main == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -223,7 +295,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Login to Docker Hub
-        if: needs.extract-version.outputs.has_dockerhub_secrets == 'true'
+        if: needs.extract-version.outputs.is_push_to_main == 'true' && needs.extract-version.outputs.has_dockerhub_secrets == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -239,21 +311,42 @@ jobs:
 
       - name: Prepare Docker tags
         id: tags
+        env:
+          ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
+          ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          IS_PUSH_TO_MAIN: ${{ needs.extract-version.outputs.is_push_to_main }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
         run: |
-          TAGS="${{ env.GHCR_IMAGE }}:v1-dev-single"
-          if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-            TAGS="${TAGS},${{ env.DOCKERHUB_IMAGE }}:v1-dev-single"
+          if [[ "$IS_PUSH_TO_MAIN" == "true" ]]; then
+            TAGS="$ENV_GHCR_IMAGE:v1-dev-single"
+            if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+              TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:v1-dev-single"
+            fi
+            {
+              echo "tags=${TAGS}"
+              echo "push=true"
+              echo "load=false"
+              echo "platforms=linux/amd64,linux/arm64"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "tags=$ENV_DOCKERHUB_IMAGE:$VERSION-dev-single"
+              echo "push=false"
+              echo "load=true"
+              echo "platforms=linux/amd64"
+            } >> "$GITHUB_OUTPUT"
           fi
-          echo "tags=${TAGS}" >> $GITHUB_OUTPUT
 
-      - name: Build and push single-container image
+      - name: Build (and push on main) single-container image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
           target: single
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ steps.tags.outputs.platforms }}
+          push: ${{ steps.tags.outputs.push }}
+          load: ${{ steps.tags.outputs.load }}
           tags: ${{ steps.tags.outputs.tags }}
           cache-from: type=local,src=/tmp/.buildx-cache-dev-single
           cache-to: type=local,dest=/tmp/.buildx-cache-dev-single-new,mode=max
@@ -263,56 +356,80 @@ jobs:
           rm -rf /tmp/.buildx-cache-dev-single
           mv /tmp/.buildx-cache-dev-single-new /tmp/.buildx-cache-dev-single
 
+      - name: Smoke-test the single-container image (PR)
+        if: steps.tags.outputs.load == 'true'
+        env:
+          IMAGE: ${{ env.DOCKERHUB_IMAGE }}:${{ needs.extract-version.outputs.version }}-dev-single
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c 'node --version && uv --version && surreal version && /app/.venv/bin/python -c "import api.main" && /usr/bin/python3 -c "import supervisor.options as o; p=o.ServerOptions(); p.configfile=\"/etc/supervisor/conf.d/supervisord.conf\"; p.realize([]); print(\"supervisord config ok\")"'
+
   summary:
     needs: [extract-version, build-regular, build-single]
     runs-on: ubuntu-latest
     if: always()
     steps:
       - name: Development Build Summary
+        env:
+          ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
+          ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          IS_PUSH_TO_MAIN: ${{ needs.extract-version.outputs.is_push_to_main }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
+          BUILD_REGULAR_RESULT: ${{ needs.build-regular.result }}
+          BUILD_SINGLE_RESULT: ${{ needs.build-single.result }}
         run: |
-          echo "## Development Build Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** ${{ needs.extract-version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Event:** ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Push to Main:** ${{ needs.extract-version.outputs.is_push_to_main }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Development Build Summary"
+            echo "**Version:** $VERSION"
+            echo "**Event:** $GITHUB_EVENT_NAME"
+            echo "**Push to Main:** $IS_PUSH_TO_MAIN"
+            echo ""
 
-          if [[ "${{ needs.extract-version.outputs.is_push_to_main }}" == "true" ]]; then
-            echo "### Published Tags:" >> $GITHUB_STEP_SUMMARY
+            if [[ "$IS_PUSH_TO_MAIN" == "true" ]]; then
+              echo "### Published Tags:"
 
-            if [[ "${{ needs.build-regular.result }}" == "success" ]]; then
-              echo "✅ **Regular:** \`${{ env.GHCR_IMAGE }}:v1-dev\`" >> $GITHUB_STEP_SUMMARY
-              if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-                echo "✅ **Regular (Docker Hub):** \`${{ env.DOCKERHUB_IMAGE }}:v1-dev\`" >> $GITHUB_STEP_SUMMARY
+              if [[ "$BUILD_REGULAR_RESULT" == "success" ]]; then
+                echo "✅ **Regular:** \`$ENV_GHCR_IMAGE:v1-dev\` (smoke + fresh-install test passed)"
+                if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+                  echo "✅ **Regular (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:v1-dev\`"
+                fi
+              else
+                echo "❌ **Regular:** Build or image test failed"
               fi
-            else
-              echo "❌ **Regular:** Build failed" >> $GITHUB_STEP_SUMMARY
-            fi
 
-            if [[ "${{ needs.build-single.result }}" == "success" ]]; then
-              echo "✅ **Single:** \`${{ env.GHCR_IMAGE }}:v1-dev-single\`" >> $GITHUB_STEP_SUMMARY
-              if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-                echo "✅ **Single (Docker Hub):** \`${{ env.DOCKERHUB_IMAGE }}:v1-dev-single\`" >> $GITHUB_STEP_SUMMARY
+              if [[ "$BUILD_SINGLE_RESULT" == "success" ]]; then
+                echo "✅ **Single:** \`$ENV_GHCR_IMAGE:v1-dev-single\`"
+                if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+                  echo "✅ **Single (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:v1-dev-single\`"
+                fi
+              elif [[ "$BUILD_SINGLE_RESULT" == "skipped" ]]; then
+                echo "⏭️ **Single:** Skipped"
+              else
+                echo "❌ **Single:** Build failed"
               fi
-            elif [[ "${{ needs.build-single.result }}" == "skipped" ]]; then
-              echo "⏭️ **Single:** Skipped" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "❌ **Single:** Build failed" >> $GITHUB_STEP_SUMMARY
-            fi
 
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### Platforms:" >> $GITHUB_STEP_SUMMARY
-            echo "- linux/amd64" >> $GITHUB_STEP_SUMMARY
-            echo "- linux/arm64" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "### Test Build Results:" >> $GITHUB_STEP_SUMMARY
-            if [[ "${{ needs.build-regular.result }}" == "success" ]]; then
-              echo "✅ **Dockerfile:** Build successful" >> $GITHUB_STEP_SUMMARY
+              echo ""
+              echo "### Platforms:"
+              echo "- linux/amd64"
+              echo "- linux/arm64"
             else
-              echo "❌ **Dockerfile:** Build failed" >> $GITHUB_STEP_SUMMARY
+              echo "### Test Build Results:"
+              if [[ "$BUILD_REGULAR_RESULT" == "success" ]]; then
+                echo "✅ **Dockerfile (runtime):** Build + smoke test successful"
+              else
+                echo "❌ **Dockerfile (runtime):** Build or smoke test failed"
+              fi
+              if [[ "$BUILD_SINGLE_RESULT" == "success" ]]; then
+                echo "✅ **Dockerfile (single):** Build + smoke test successful"
+              elif [[ "$BUILD_SINGLE_RESULT" == "skipped" ]]; then
+                echo "⏭️ **Dockerfile (single):** Skipped (no container plumbing changed)"
+              else
+                echo "❌ **Dockerfile (single):** Build or smoke test failed"
+              fi
+              echo ""
+              echo "### Notes:"
+              echo "- This is a test build (no images pushed to registry)"
+              echo "- Merge to main to publish \`v1-dev\` tags"
+              echo "- For stable releases, use the 'Build and Release' workflow"
             fi
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### Notes:" >> $GITHUB_STEP_SUMMARY
-            echo "- This is a test build (no images pushed to registry)" >> $GITHUB_STEP_SUMMARY
-            echo "- Merge to main to publish \`v1-dev\` tags" >> $GITHUB_STEP_SUMMARY
-            echo "- For stable releases, use the 'Build and Release' workflow" >> $GITHUB_STEP_SUMMARY
-          fi
+          } >> "$GITHUB_STEP_SUMMARY"

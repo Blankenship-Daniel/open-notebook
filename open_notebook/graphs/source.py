@@ -16,6 +16,7 @@ from open_notebook.domain.notebook import Asset, Source
 from open_notebook.domain.transformation import Transformation
 from open_notebook.graphs.transformation import graph as transform_graph
 from open_notebook.utils.runtime_capabilities import engine_runtime_missing
+from open_notebook.utils.url_validation import resolve_ingestion_url
 
 # Preferred languages for YouTube transcript selection. content-core's own
 # default is only ["en", "es", "pt"]; we keep the broader list Open Notebook has
@@ -85,12 +86,17 @@ async def content_process(state: SourceState) -> dict:
     # accepts "auto"/"simple"/"firecrawl"/"jina"/"crawl4ai" for URLs and
     # "auto"/"docling"/"simple" for documents; falling back to "auto" keeps the
     # previous behavior when settings are unset.
+    # Whether the operator picked a specific URL engine in Content Settings
+    # (anything other than unset/"auto"). Only an explicit choice keeps
+    # intranet targets away from the private-target "simple" override below.
+    url_engine_explicit = False
     try:
         settings: ContentSettings = await ContentSettings.get_instance()  # type: ignore[assignment]
         if settings.default_content_processing_engine_url:
             config_kwargs["url_engine"] = _usable_engine(
                 settings.default_content_processing_engine_url, "url"
             )
+            url_engine_explicit = config_kwargs["url_engine"] != "auto"
         if settings.default_content_processing_engine_doc:
             config_kwargs["document_engine"] = _usable_engine(
                 settings.default_content_processing_engine_doc, "document"
@@ -123,6 +129,35 @@ async def content_process(state: SourceState) -> dict:
         logger.warning(f"Failed to retrieve speech-to-text model configuration: {e}")
         # Continue without custom audio model (content-core will use its default)
 
+    # SSRF guard for link sources (ON-02): the API validated the URL once, but
+    # content-core re-resolves DNS and follows redirects on its own. Walk the
+    # redirect chain here with DNS pinning and link-local/metadata rejection
+    # on every hop, then hand content-core the *final* vetted URL only.
+    # Validation failures are permanent -> ValueError (no retry).
+    url = content_state.get("url")
+    if url:
+        try:
+            resolved = await resolve_ingestion_url(url)
+        except ValueError as e:
+            raise ValueError(f"Source URL rejected: {e}") from e
+        if resolved.url != url:
+            logger.info(
+                f"Source URL redirected {resolved.hops} time(s); extracting the "
+                f"final target instead"
+            )
+        url = resolved.url
+        # Intranet/loopback targets must not be shipped to third-party
+        # extraction services (engine "auto" tries r.jina.ai / Firecrawl
+        # first). Force the local "simple" engine unless the operator
+        # explicitly chose an engine in Content Settings.
+        if resolved.is_private and not url_engine_explicit:
+            logger.info(
+                f"Source URL resolves to a private address ({resolved.ip}); "
+                "using url_engine='simple' so the page is fetched locally. "
+                "Pick an engine explicitly in Content Settings to override."
+            )
+            config_kwargs["url_engine"] = "simple"
+
     config = ContentCoreConfig(**config_kwargs) if config_kwargs else None
 
     # Log the effective extraction engines so operators can confirm which engine
@@ -144,7 +179,7 @@ async def content_process(state: SourceState) -> dict:
     )
 
     processed = await extract_content(
-        url=content_state.get("url"),
+        url=url,
         file_path=content_state.get("file_path"),
         content=content_state.get("content"),
         config=config,

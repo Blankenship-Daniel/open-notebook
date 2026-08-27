@@ -31,7 +31,7 @@ environment:
   - OPEN_NOTEBOOK_ENCRYPTION_KEY=my-secret-passphrase
 ```
 
-Any string works as a key — it will be securely derived via SHA-256 internally.
+Any string works as a key — internally it is stretched with scrypt (a memory-hard key-derivation function) into the real encryption key. Prefer a long random value (e.g. `openssl rand -base64 32`): the derivation slows down brute force, it does not make a weak passphrase strong. Credentials saved by older releases (SHA-256 derivation) keep working; re-save them once to upgrade to the new format.
 
 > **Warning**: If you change or lose the encryption key, **all stored credentials become unreadable**. Back up your encryption key securely and separately from your database backups.
 

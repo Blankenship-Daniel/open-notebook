@@ -17,8 +17,11 @@ import asyncio
 import ipaddress
 import socket
 from dataclasses import dataclass, field
-from typing import Any, Dict
-from urllib.parse import urlparse, urlunparse
+from typing import Any, Dict, Optional
+from urllib.parse import urljoin, urlparse, urlunparse
+
+import httpx
+from loguru import logger
 
 # AWS's IMDSv6 metadata endpoint. Unlike the IPv4 metadata address
 # (169.254.169.254), this is a Unique Local Address, not link-local, so it is
@@ -40,9 +43,37 @@ class PinnedHttpTarget:
     extensions: Dict[str, Any] = field(default_factory=dict)
 
 
-async def validate_url(url: str, provider: str) -> None:
+# Redirect-chain limits for ``resolve_ingestion_url``.
+INGESTION_MAX_REDIRECTS = 5
+INGESTION_HOP_TIMEOUT_SECONDS = 10.0
+
+
+@dataclass(frozen=True)
+class ResolvedIngestionUrl:
+    """Outcome of ``resolve_ingestion_url``.
+
+    ``url`` is the final URL after following (and vetting) every redirect hop;
+    ``ip`` is the address it resolved to; ``is_private`` is True when that
+    address is loopback/private (RFC 1918, ULA) - i.e. an intranet target.
+    """
+
+    url: str
+    ip: str
+    is_private: bool
+    hops: int
+
+
+async def validate_url(url: str, provider: str, purpose: str = "provider") -> None:
     """
     Validate URL format for API endpoints.
+
+    ``purpose`` selects how an unresolvable hostname is treated:
+
+    - ``"provider"`` (default): allowed. Provider endpoints (Azure, internal
+      DNS names) may only resolve inside the deployment network.
+    - ``"source"``: rejected. A source URL is fetched by this server right
+      away, so a name that does not resolve now is useless - and an
+      NXDOMAIN-now / resolve-later name is a classic SSRF-bypass vector.
 
     This is a self-hosted application, so we allow:
     - Private IPs (10.x, 172.16-31.x, 192.168.x) for self-hosted services
@@ -58,12 +89,14 @@ async def validate_url(url: str, provider: str) -> None:
     Args:
         url: The URL to validate
         provider: The provider name (for logging/context)
+        purpose: "provider" (lenient DNS) or "source" (strict DNS)
 
     Raises:
         ValueError: If the URL is invalid
     """
     if not url or not url.strip():
         return  # Empty URLs handled elsewhere
+    strict_dns = purpose == "source"
 
     try:
         parsed = urlparse(url.strip())
@@ -86,7 +119,11 @@ async def validate_url(url: str, provider: str) -> None:
 
         except ValueError as ve:
             # Re-raise our own ValueErrors
-            if "Link-local" in str(ve) or "Invalid URL" in str(ve) or "metadata" in str(ve):
+            if (
+                "Link-local" in str(ve)
+                or "Invalid URL" in str(ve)
+                or "metadata" in str(ve)
+            ):
                 raise
             # Not an IP address, it's a hostname - need to resolve and check
             try:
@@ -95,12 +132,18 @@ async def validate_url(url: str, provider: str) -> None:
                 # doesn't stall every other concurrent request (this is
                 # called on the hot path of model provisioning, potentially
                 # once per chat message/transformation).
-                await _resolve_safe_ips(hostname)
-            except socket.gaierror:
+                safe_ips = await _resolve_safe_ips(hostname)
+            except socket.gaierror as exc:
+                if strict_dns:
+                    raise ValueError(
+                        f"Could not resolve hostname '{hostname}'."
+                    ) from exc
                 # Could not resolve hostname - allow it since the URL may be
                 # valid in the deployment environment (e.g., Azure endpoints,
                 # internal DNS names). We only block link-local addresses.
-                pass
+                safe_ips = None
+            if strict_dns and not safe_ips:
+                raise ValueError(f"Could not resolve hostname '{hostname}'.")
 
     except ValueError:
         raise
@@ -201,7 +244,10 @@ async def _resolve_safe_ips(hostname: str) -> list[str]:
             _reject_dangerous_ip(parsed_ip, hostname, resolved=True)
             safe.append(ip_addr)
         except ValueError as inner_ve:
-            if "link-local" in str(inner_ve).lower() or "metadata" in str(inner_ve).lower():
+            if (
+                "link-local" in str(inner_ve).lower()
+                or "metadata" in str(inner_ve).lower()
+            ):
                 raise
             # Skip non-IP addresses (e.g., IPv6 zones)
             continue
@@ -236,9 +282,8 @@ def _reject_dangerous_ip(
     # Block AWS's IMDSv6 metadata address - a Unique Local Address, not
     # link-local, so it needs its own explicit check. Compare without scope
     # ID so scoped forms (fd00:ec2::254%eth0) cannot bypass the sentinel.
-    is_aws_imds_v6 = (
-        isinstance(ip, ipaddress.IPv6Address)
-        and int(ip) == int(_AWS_IMDS_V6_ADDRESS)
+    is_aws_imds_v6 = isinstance(ip, ipaddress.IPv6Address) and int(ip) == int(
+        _AWS_IMDS_V6_ADDRESS
     )
     if is_aws_imds_v6:
         if resolved:
@@ -250,3 +295,114 @@ def _reject_dangerous_ip(
             "The AWS IMDSv6 metadata address (fd00:ec2::254) is not allowed for "
             "security reasons."
         )
+
+
+def _is_private_ip(ip: "ipaddress.IPv4Address | ipaddress.IPv6Address") -> bool:
+    """Loopback / RFC 1918 / ULA / IPv4-mapped equivalents - an intranet target."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return bool(ip.is_private or ip.is_loopback)
+
+
+def _pinned_ip_from_target(target: PinnedHttpTarget, original_url: str) -> str:
+    """The address a pinned target will connect to."""
+    host = urlparse(target.url).hostname or urlparse(original_url).hostname or ""
+    return host
+
+
+async def resolve_ingestion_url(
+    url: str,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    max_redirects: int = INGESTION_MAX_REDIRECTS,
+    timeout: float = INGESTION_HOP_TIMEOUT_SECONDS,
+) -> ResolvedIngestionUrl:
+    """
+    Resolve a source URL for ingestion, vetting every redirect hop.
+
+    content-core fetches URLs with its own DNS lookup and follows redirects
+    itself, so validating the user-supplied URL once is not enough: a public
+    host can 302 to ``http://169.254.169.254/`` (or rebind its DNS) after the
+    check. This walks the redirect chain manually - each hop is DNS-pinned via
+    ``prepare_pinned_http_target`` (which rejects link-local / cloud-metadata
+    addresses and unresolvable names) and requested with
+    ``follow_redirects=False`` - and returns the *final* URL, which the caller
+    then hands to content-core. Private/loopback targets are allowed (this is
+    a self-hosted app) but reported via ``is_private`` so the caller can keep
+    intranet pages away from third-party extraction services.
+
+    Network failures on a hop are not fatal here (content-core will surface
+    them, and a remote engine such as Jina may still reach the page); only
+    validation failures raise.
+
+    Raises:
+        ValueError: Invalid scheme, blocked or unresolvable address on any hop,
+            or too many redirects.
+    """
+    current = url.strip()
+    hops = 0
+    client = httpx.AsyncClient(
+        follow_redirects=False, timeout=timeout, transport=transport
+    )
+    try:
+        while True:
+            # Validates scheme/host, resolves DNS, rejects blocked addresses,
+            # raises on unresolvable names.
+            target = await prepare_pinned_http_target(current, "source")
+            pinned_ip = _pinned_ip_from_target(target, current)
+
+            location = await _probe_redirect(client, target)
+            if location is None:
+                try:
+                    private = _is_private_ip(ipaddress.ip_address(pinned_ip))
+                except ValueError:
+                    private = False
+                return ResolvedIngestionUrl(
+                    url=current, ip=pinned_ip, is_private=private, hops=hops
+                )
+
+            hops += 1
+            if hops > max_redirects:
+                raise ValueError(
+                    f"Too many redirects (more than {max_redirects}) while "
+                    "resolving the source URL."
+                )
+            next_url = urljoin(current, location)
+            if urlparse(next_url).scheme not in ("http", "https"):
+                raise ValueError(
+                    "Redirect to a non-http(s) URL is not allowed for source ingestion."
+                )
+            logger.debug(f"Source URL redirect hop {hops}: {current} -> {next_url}")
+            current = next_url
+    finally:
+        await client.aclose()
+
+
+async def _probe_redirect(
+    client: httpx.AsyncClient, target: PinnedHttpTarget
+) -> Optional[str]:
+    """Return the Location of a redirect response for ``target``, else None."""
+    request_kwargs: Dict[str, Any] = {
+        "headers": target.headers,
+        "extensions": target.extensions,
+    }
+    try:
+        response = await client.head(target.url, **request_kwargs)
+        if response.status_code in (405, 501):
+            # Servers that reject HEAD: retry with a GET whose body is never read.
+            async with client.stream("GET", target.url, **request_kwargs) as stream:
+                if stream.is_redirect:
+                    return stream.headers.get("location")
+                return None
+    except httpx.HTTPError as e:
+        # Unreachable right now: nothing to follow. content-core reports the
+        # failure (or a remote engine may still fetch it).
+        logger.warning(
+            f"Could not probe source URL for redirects ({type(e).__name__}); "
+            "continuing with the validated URL."
+        )
+        return None
+    if response.is_redirect:
+        return response.headers.get("location")
+    return None

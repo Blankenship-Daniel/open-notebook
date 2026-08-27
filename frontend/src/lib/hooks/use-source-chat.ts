@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { getApiErrorMessage } from '@/lib/utils/error-handler'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { sourceChatApi } from '@/lib/api/source-chat'
+import { createSseParser } from '@/lib/utils/sse'
 import {
   SourceChatSession,
   SourceChatMessage,
@@ -22,6 +23,18 @@ export function useSourceChat(sourceId: string) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [contextIndicators, setContextIndicators] = useState<SourceChatContextIndicator | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const mountedRef = useRef(true)
+
+  // Abort an in-flight stream when the panel unmounts so the LLM run stops
+  // server-side and no state updates land on an unmounted component.
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      abortControllerRef.current?.abort()
+      abortControllerRef.current = null
+    }
+  }, [])
 
   // Fetch sessions
   const { data: sessions = [], isLoading: loadingSessions, refetch: refetchSessions } = useQuery<SourceChatSession[]>({
@@ -121,6 +134,11 @@ export function useSourceChat(sourceId: string) {
       }
     }
 
+    // Abort any previous in-flight stream and own a fresh controller.
+    abortControllerRef.current?.abort()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
     // Add user message optimistically
     const userMessage: SourceChatMessage = {
       id: `temp-${Date.now()}`,
@@ -131,83 +149,96 @@ export function useSourceChat(sourceId: string) {
     setMessages(prev => [...prev, userMessage])
     setIsStreaming(true)
 
+    let aiMessage: SourceChatMessage | null = null
+
+    const handleEvent = (payload: string) => {
+      let data: { type?: string; content?: string; data?: SourceChatContextIndicator; message?: string }
+      try {
+        data = JSON.parse(payload)
+      } catch (e) {
+        // Incomplete/garbled JSON on a single line: log and keep streaming.
+        console.error('Error parsing SSE data:', e, 'Line:', payload)
+        return
+      }
+
+      if (data.type === 'ai_message') {
+        // Create AI message on first content chunk to avoid empty bubble
+        if (!aiMessage) {
+          aiMessage = {
+            id: `ai-${Date.now()}`,
+            type: 'ai',
+            content: data.content || '',
+            timestamp: new Date().toISOString()
+          }
+          const created = aiMessage
+          setMessages(prev => [...prev, created])
+        } else {
+          aiMessage.content += data.content || ''
+          const { id, content } = aiMessage
+          setMessages(prev => prev.map(msg => (msg.id === id ? { ...msg, content } : msg)))
+        }
+      } else if (data.type === 'context_indicators') {
+        setContextIndicators(data.data ?? null)
+      } else if (data.type === 'error') {
+        throw new Error(data.message || 'Stream error')
+      }
+    }
+
     try {
       const response = await sourceChatApi.sendMessage(sourceId, sessionId, {
         message,
         model_override: modelOverride
-      })
+      }, controller.signal)
 
       if (!response) {
         throw new Error('No response body')
       }
 
+      // Same reader discipline as use-ask.ts: persistent decoder + buffer so a
+      // multi-byte character or a `data:` line split across reads is never
+      // dropped or rendered as U+FFFD (see lib/utils/sse.ts).
       const reader = response.getReader()
-      const decoder = new TextDecoder()
-      let aiMessage: SourceChatMessage | null = null
+      const parser = createSseParser()
 
       while (true) {
         const { done, value } = await reader.read()
-        if (done) break
-
-        const text = decoder.decode(value)
-        const lines = text.split('\n')
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              
-              if (data.type === 'ai_message') {
-                // Create AI message on first content chunk to avoid empty bubble
-                if (!aiMessage) {
-                  aiMessage = {
-                    id: `ai-${Date.now()}`,
-                    type: 'ai',
-                    content: data.content || '',
-                    timestamp: new Date().toISOString()
-                  }
-                  setMessages(prev => [...prev, aiMessage!])
-                } else {
-                  aiMessage.content += data.content || ''
-                  setMessages(prev =>
-                    prev.map(msg => msg.id === aiMessage!.id
-                      ? { ...msg, content: aiMessage!.content }
-                      : msg
-                    )
-                  )
-                }
-              } else if (data.type === 'context_indicators') {
-                setContextIndicators(data.data)
-              } else if (data.type === 'error') {
-                throw new Error(data.message || 'Stream error')
-              }
-            } catch (e) {
-              if (e instanceof SyntaxError) {
-                console.error('Error parsing SSE data:', e)
-              } else {
-                throw e
-              }
-            }
-          }
+        if (done) {
+          for (const payload of parser.flush()) handleEvent(payload)
+          break
         }
+        for (const payload of parser.push(value)) handleEvent(payload)
       }
     } catch (err: unknown) {
+      // Cancelled by the user (cancelStreaming) or by unmount: not an error.
+      const isAbort = (err instanceof DOMException && err.name === 'AbortError') || controller.signal.aborted
+      if (isAbort) {
+        return
+      }
+      if (!mountedRef.current) return
       const error = err as { response?: { data?: { detail?: string } }, message?: string };
       console.error('Error sending message:', error)
       toast.error(getApiErrorMessage(error.response?.data?.detail || error.message, (key) => t(key), 'apiErrors.failedToSendMessage'))
       // Remove optimistic messages on error
       setMessages(prev => prev.filter(msg => !msg.id.startsWith('temp-')))
     } finally {
-      setIsStreaming(false)
-      // Refetch session to get persisted messages
-      refetchCurrentSession()
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
+      if (mountedRef.current) {
+        setIsStreaming(false)
+        // Refetch session to get persisted messages
+        refetchCurrentSession()
+      }
     }
   }, [sourceId, currentSessionId, refetchCurrentSession, queryClient, t])
 
-  // Cancel streaming
+  // Cancel streaming: aborts the fetch, which also ends the LLM run upstream
+  // (the SSE proxy forwards the abort). The finally block in sendMessage
+  // clears the streaming flag and refetches the persisted session.
   const cancelStreaming = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
+      abortControllerRef.current = null
       setIsStreaming(false)
     }
   }, [])

@@ -682,6 +682,7 @@ export const trTR = {
     deleteEpisodeTitle: "Bölüm silinsin mi?",
     deleteEpisodeDesc: "Bu işlem \"{{name}}\" ve ses dosyasını kalıcı olarak kaldıracak.",
     audioUnavailable: "Ses mevcut değil",
+    playAudio: "Sesi oynat",
     segment: "Segment",
     speaker: "Konuşmacı",
     profile: "Profil",

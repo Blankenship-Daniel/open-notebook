@@ -4,6 +4,10 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+import rehypeSanitize from 'rehype-sanitize'
+import type { PluggableList } from 'unified'
+
+import { SANITIZE_SCHEMA } from './markdown-sanitize-schema'
 
 import { useThemeStore } from '@/lib/stores/theme-store'
 import { oneDark as darkTheme } from 'react-syntax-highlighter/dist/esm/styles/prism'
@@ -50,6 +54,15 @@ for (const [name, language] of Object.entries(LANGUAGES)) {
   SyntaxHighlighter.registerLanguage(name, language)
 }
 
+// react-markdown never parses raw HTML into elements without rehype-raw, so
+// today literal HTML is dropped/escaped. rehypeSanitize makes that an
+// explicit, tested invariant instead of an accident of plugin choice: every
+// consumer renders LLM output or scraped pages, and adding rehype-raw (the
+// common "make HTML work" fix) would otherwise turn all of them into stored
+// XSS sinks with the auth token in localStorage. Sanitize runs before
+// rehypeKatex so KaTeX's own markup isn't stripped.
+const REHYPE_PLUGINS: PluggableList = [[rehypeSanitize, SANITIZE_SCHEMA], rehypeKatex]
+
 type Components = {
   [Key in Extract<ElementType, string>]?: ElementType<ComponentProps<Key> & ExtraProps>
 }
@@ -63,7 +76,7 @@ export function MarkdownRenderer({ children, components = {}}: { children: React
     <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none break-words prose-headings:font-semibold prose-a:text-primary prose-a:break-all prose-code:before:content-none prose-code:after:content-none prose-pre:p-0 prose-pre:bg-transparent prose-p:mb-4 prose-p:leading-7 prose-li:mb-2">
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[rehypeKatex]}
+          rehypePlugins={REHYPE_PLUGINS}
           components={{...{
             p: ({ children }) => <p className="mb-4">{children}</p>,
             h1: ({ children }) => <h1 className="mb-4 mt-6">{children}</h1>,

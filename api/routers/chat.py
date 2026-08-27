@@ -13,18 +13,31 @@ from api.routers._chat_shared import (
     extract_chat_messages,
     get_session_or_404,
 )
+from api.routers._errors import internal_error, provider_error
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.notebook import ChatSession, Notebook
 from open_notebook.exceptions import (
     NotFoundError,
     OpenNotebookError,
 )
-from open_notebook.graphs.chat import graph as chat_graph
+from open_notebook.graphs.chat import get_graph as get_chat_graph
 from open_notebook.utils import token_count
 from open_notebook.utils.context_builder import build_notebook_context
 from open_notebook.utils.graph_utils import get_session_message_count
 
 router = APIRouter()
+
+
+class _LazyChatGraph:
+    """Defers building the chat graph (and opening its SQLite checkpoint) to
+    first use, so importing this router has no filesystem side effects. Kept
+    as a module attribute so tests can patch ``api.routers.chat.chat_graph``."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(get_chat_graph(), name)
+
+
+chat_graph: Any = _LazyChatGraph()
 
 
 # Request/Response models
@@ -130,9 +143,7 @@ async def get_sessions(notebook_id: str = Query(..., description="Notebook ID"))
         raise
     except Exception as e:
         logger.error(f"Error fetching chat sessions: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching chat sessions: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching chat sessions")
 
 
 @router.post("/chat/sessions", response_model=ChatSessionResponse)
@@ -172,9 +183,7 @@ async def create_session(request: CreateSessionRequest):
         raise
     except Exception as e:
         logger.error(f"Error creating chat session: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error creating chat session: {str(e)}"
-        )
+        raise internal_error(e, "Error creating chat session")
 
 
 @router.get(
@@ -230,7 +239,7 @@ async def get_session(session_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching session: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error fetching session: {str(e)}")
+        raise internal_error(e, "Error fetching session")
 
 
 @router.put("/chat/sessions/{session_id}", response_model=ChatSessionResponse)
@@ -277,7 +286,7 @@ async def update_session(session_id: str, request: UpdateSessionRequest):
         raise
     except Exception as e:
         logger.error(f"Error updating session: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error updating session: {str(e)}")
+        raise internal_error(e, "Error updating session")
 
 
 @router.delete("/chat/sessions/{session_id}", response_model=SuccessResponse)
@@ -298,7 +307,7 @@ async def delete_session(session_id: str):
         raise
     except Exception as e:
         logger.error(f"Error deleting session: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error deleting session: {str(e)}")
+        raise internal_error(e, "Error deleting session")
 
 
 @router.post("/chat/execute", response_model=ExecuteChatResponse)
@@ -385,7 +394,7 @@ async def execute_chat(request: ExecuteChatRequest):
             f"  Model override: {request.model_override}\n"
             f"  Traceback:\n{traceback.format_exc()}"
         )
-        raise HTTPException(status_code=500, detail=f"Error executing chat: {str(e)}")
+        raise provider_error(e, "Error executing chat")
 
 
 @router.post("/chat/context", response_model=BuildContextResponse)
@@ -413,4 +422,4 @@ async def build_context(request: BuildContextRequest):
         raise
     except Exception as e:
         logger.error(f"Error building context: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error building context: {str(e)}")
+        raise internal_error(e, "Error building context")

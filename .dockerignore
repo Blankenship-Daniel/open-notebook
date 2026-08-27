@@ -1,6 +1,8 @@
 # Git
 .git
 .gitignore
+.gitattributes
+.worktreeinclude
 
 # Python
 __pycache__
@@ -14,17 +16,33 @@ env
 .pytest_cache
 .mypy_cache
 .ruff_cache
+open_notebook.egg-info
+mypy.ini
+.pre-commit-config.yaml
+.python-version
 
-# Frontend
+# Tests (backend suite is not shipped; the runtime stage copies explicit paths)
+tests
+
+# Frontend: everything under frontend/ that `npm run build` does not need.
+# NOTE: frontend/src and next.config.ts / postcss.config.mjs / tsconfig.json
+# ARE needed by the frontend-builder stage, so they must stay in the context;
+# they are kept out of the runtime image by the explicit COPY list instead.
 frontend/node_modules
 frontend/.next
 frontend/dist
 frontend/out
 frontend/.env*
 frontend/*.log
+frontend/test-results
+frontend/coverage
+frontend/vitest.config.ts
+frontend/eslint.config.mjs
 
 # Local tooling / agent working dirs (can contain full .venv + node_modules)
 .claude
+.agents
+.codex
 .antigravity
 .gemini
 tmp
@@ -38,11 +56,17 @@ surreal_single_data
 *.log
 docker.env
 .env
+*.example
 docker-compose*
+cubic.yaml
+dev-init.sh
 
-# Documentation & CI (not needed in image)
+# Documentation, examples & CI (not needed in image)
 docs
+examples
 .github
+*.md
+logo.png
 
 # IDE and OS files
 .vscode

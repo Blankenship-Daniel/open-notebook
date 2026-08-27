@@ -24,13 +24,17 @@ Set the encryption key to any secret string:
 OPEN_NOTEBOOK_ENCRYPTION_KEY=my-secret-passphrase
 ```
 
-Any string works — it will be securely derived via SHA-256 internally. Use a strong passphrase for production deployments.
+Any string works — internally it is stretched into the actual encryption key with scrypt (a memory-hard key-derivation function) and a fixed application salt, so a leaked database snapshot cannot be brute-forced at plain hash speed. That only helps as much as the passphrase does: use a long random value (for example `openssl rand -base64 32`) for production deployments.
+
+Credentials saved by releases before this derivation was introduced were encrypted with an unsalted SHA-256 of the passphrase. They still decrypt (a one-time warning is logged); re-saving a credential in Settings → Credentials upgrades it to the new format.
+
+**Startup checks.** If `OPEN_NOTEBOOK_ENCRYPTION_KEY` is unset and the database already contains stored credentials, the API refuses to start (they could not be decrypted anyway). On a fresh install it only logs a warning. If `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` (or `OPEN_NOTEBOOK_PASSWORD_FILE`) is set but the file is missing, unreadable or empty, startup fails instead of silently falling back — a lost secret mount must never turn into "no password".
 
 ### Default Credentials
 
 | Setting | Default | Security Level |
 |---------|---------|----------------|
-| Password | None - auth is fully disabled until `OPEN_NOTEBOOK_PASSWORD` is set | Development only |
+| Password | None - auth is fully disabled until `OPEN_NOTEBOOK_PASSWORD` is set. Once set, `/docs`, `/redoc` and `/openapi.json` are disabled and repeated wrong passwords from one client IP are throttled (HTTP 429 with `Retry-After`) | Development only |
 | Encryption Key | **None** (must be configured) | Required for API key storage |
 
 **The encryption key has no default.** You must set `OPEN_NOTEBOOK_ENCRYPTION_KEY` before using the API key configuration feature. Without it, encrypting/decrypting API keys will fail.

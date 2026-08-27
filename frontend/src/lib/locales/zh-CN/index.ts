@@ -682,6 +682,7 @@ export const zhCN = {
     deleteEpisodeTitle: "删除单集？",
     deleteEpisodeDesc: "这将永久移除 “{{name}}” 及其音频文件。",
     audioUnavailable: "音频不可用",
+    playAudio: "播放音频",
     segment: "分段",
     speaker: "发言人",
     profile: "简介",

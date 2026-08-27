@@ -13,6 +13,7 @@ ensure_internal_no_proxy()
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,7 +47,9 @@ from api.routers import (
     transformations,
 )
 from api.routers import commands as commands_router
+from open_notebook.config import ensure_data_dirs
 from open_notebook.database.async_migrate import AsyncMigrationManager
+from open_notebook.database.repository import close_connections, repo_query
 from open_notebook.exceptions import (
     AuthenticationError,
     ConfigurationError,
@@ -81,6 +84,35 @@ CORS_ALLOW_CREDENTIALS = "*" not in CORS_ALLOWED_ORIGINS
 
 # Parsed once at module load; OPEN_NOTEBOOK_MAX_UPLOAD_SIZE_MB changes require a restart.
 MAX_UPLOAD_SIZE_BYTES = get_max_upload_size_bytes()
+
+
+def _password_auth_enabled() -> bool:
+    """
+    Whether OPEN_NOTEBOOK_PASSWORD(_FILE) is configured.
+
+    A misconfigured secret file counts as "enabled": PasswordAuthMiddleware
+    fails closed in that case, and the API schema must not be served either.
+    """
+    try:
+        return bool(get_secret_from_env("OPEN_NOTEBOOK_PASSWORD"))
+    except ConfigurationError:
+        return True
+
+
+def _api_docs_kwargs(auth_enabled: bool) -> dict[str, Optional[str]]:
+    """
+    FastAPI docs settings: interactive docs and the OpenAPI schema are a
+    developer convenience when auth is off, but with a password configured
+    they would hand an anonymous client the full route listing. Disable them
+    in that case.
+    """
+    if auth_enabled:
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+
+
+PASSWORD_AUTH_ENABLED = _password_auth_enabled()
+_DOCS_SETTINGS = _api_docs_kwargs(PASSWORD_AUTH_ENABLED)
 
 DATABASE_STARTUP_RETRY_ATTEMPTS = 12
 DATABASE_STARTUP_RETRY_INITIAL_DELAY_SECONDS = 1
@@ -180,6 +212,41 @@ async def _run_database_migrations() -> None:
         logger.info("Database is already at the latest version. No migrations needed.")
 
 
+async def _count_stored_credentials() -> int:
+    """Number of rows in the credential table (0 if the query fails)."""
+    try:
+        result = await repo_query("SELECT count() AS count FROM credential GROUP ALL")
+    except Exception as e:
+        logger.warning(f"Could not count stored credentials: {e}")
+        return 0
+    if isinstance(result, list) and result:
+        row = result[0]
+        if isinstance(row, dict):
+            return int(row.get("count") or 0)
+    return 0
+
+
+async def _check_missing_encryption_key() -> None:
+    """
+    OPEN_NOTEBOOK_ENCRYPTION_KEY is unset. That is tolerable on a fresh
+    install (nothing to decrypt yet - warn), but once credentials exist in the
+    database every model call would fail at decrypt time, so refuse to start.
+    """
+    stored = await _count_stored_credentials()
+    if stored > 0:
+        raise ConfigurationError(
+            f"OPEN_NOTEBOOK_ENCRYPTION_KEY is not set but the database already "
+            f"holds {stored} stored credential(s) that need it for decryption. "
+            "Set OPEN_NOTEBOOK_ENCRYPTION_KEY (or OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE) "
+            "to the same value that was used when the credentials were saved."
+        )
+    logger.warning(
+        "OPEN_NOTEBOOK_ENCRYPTION_KEY not set. "
+        "API key encryption will fail until this is configured. "
+        "Set OPEN_NOTEBOOK_ENCRYPTION_KEY to any secret string."
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -189,13 +256,15 @@ async def lifespan(app: FastAPI):
     # Startup: Security checks
     logger.info("Starting API initialization...")
 
-    # Security check: Encryption key
-    if not get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY"):
-        logger.warning(
-            "OPEN_NOTEBOOK_ENCRYPTION_KEY not set. "
-            "API key encryption will fail until this is configured. "
-            "Set OPEN_NOTEBOOK_ENCRYPTION_KEY to any secret string."
-        )
+    # Data directories are created here (not at config import time) so
+    # importing open_notebook.config has no filesystem side effects.
+    ensure_data_dirs()
+
+    # Security check: Encryption key. A misconfigured *_FILE raises
+    # ConfigurationError here and aborts startup (fail closed).
+    encryption_key_configured = bool(
+        get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY")
+    )
 
     # Run database migrations
 
@@ -207,12 +276,19 @@ async def lifespan(app: FastAPI):
         # Fail fast - don't start the API with an outdated database schema
         raise RuntimeError(f"Failed to run database migrations: {str(e)}") from e
 
+    if not encryption_key_configured:
+        await _check_missing_encryption_key()
+
     logger.success("API initialization completed successfully")
 
     # Yield control to the application
     yield
 
-    # Shutdown: cleanup if needed
+    # Shutdown: release the shared per-loop SurrealDB connection
+    try:
+        await close_connections()
+    except Exception as e:
+        logger.warning(f"Error closing database connections on shutdown: {e}")
     logger.info("API shutdown complete")
 
 
@@ -220,7 +296,16 @@ app = FastAPI(
     title="Open Notebook API",
     description="API for Open Notebook - Research Assistant",
     lifespan=lifespan,
+    docs_url=_DOCS_SETTINGS["docs_url"],
+    redoc_url=_DOCS_SETTINGS["redoc_url"],
+    openapi_url=_DOCS_SETTINGS["openapi_url"],
 )
+
+if PASSWORD_AUTH_ENABLED:
+    logger.info(
+        "Password authentication is enabled; /docs, /redoc and /openapi.json "
+        "are disabled."
+    )
 
 if CORS_IS_DEFAULT_WILDCARD:
     logger.warning(

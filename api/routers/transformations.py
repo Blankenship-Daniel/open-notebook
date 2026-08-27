@@ -12,6 +12,7 @@ from api.models import (
     TransformationResponse,
     TransformationUpdate,
 )
+from api.routers._errors import internal_error, provider_error
 from open_notebook.ai.models import Model
 from open_notebook.domain.transformation import DefaultPrompts, Transformation
 from open_notebook.exceptions import InvalidInputError, OpenNotebookError
@@ -50,9 +51,7 @@ async def get_transformations():
         raise
     except Exception as e:
         logger.error(f"Error fetching transformations: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching transformations: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching transformations")
 
 
 @router.post("/transformations", response_model=TransformationResponse)
@@ -85,9 +84,7 @@ async def create_transformation(transformation_data: TransformationCreate):
         raise
     except Exception as e:
         logger.error(f"Error creating transformation: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error creating transformation: {str(e)}"
-        )
+        raise internal_error(e, "Error creating transformation")
 
 
 @router.post("/transformations/execute", response_model=TransformationExecuteResponse)
@@ -131,9 +128,7 @@ async def execute_transformation(execute_request: TransformationExecuteRequest):
         raise  # Let global exception handlers return proper status codes
     except Exception as e:
         logger.error(f"Error executing transformation: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error executing transformation: {str(e)}"
-        )
+        raise provider_error(e, "Error executing transformation")
 
 
 @router.get("/transformations/default-prompt", response_model=DefaultPromptResponse)
@@ -152,9 +147,7 @@ async def get_default_prompt():
         raise
     except Exception as e:
         logger.error(f"Error fetching default prompt: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching default prompt: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching default prompt")
 
 
 @router.put("/transformations/default-prompt", response_model=DefaultPromptResponse)
@@ -177,9 +170,7 @@ async def update_default_prompt(prompt_update: DefaultPromptUpdate):
         raise
     except Exception as e:
         logger.error(f"Error updating default prompt: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating default prompt: {str(e)}"
-        )
+        raise internal_error(e, "Error updating default prompt")
 
 
 @router.get(
@@ -199,9 +190,7 @@ async def get_transformation(transformation_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching transformation {transformation_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching transformation: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching transformation")
 
 
 @router.put(
@@ -246,9 +235,7 @@ async def update_transformation(
         raise
     except Exception as e:
         logger.error(f"Error updating transformation {transformation_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating transformation: {str(e)}"
-        )
+        raise internal_error(e, "Error updating transformation")
 
 
 @router.delete("/transformations/{transformation_id}")
@@ -268,6 +255,4 @@ async def delete_transformation(transformation_id: str):
         raise
     except Exception as e:
         logger.error(f"Error deleting transformation {transformation_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error deleting transformation: {str(e)}"
-        )
+        raise internal_error(e, "Error deleting transformation")

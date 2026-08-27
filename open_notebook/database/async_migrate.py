@@ -1,13 +1,83 @@
 """
 Async migration system for SurrealDB using the official Python client.
 Based on patterns from sblpy migration system.
+
+Migrations are discovered from ``open_notebook/database/migrations`` (next to
+this file, so the working directory doesn't matter): ``N.surrealql`` is the
+up migration and ``N_down.surrealql`` its rollback. Numbering must be
+contiguous from 1 and every up file needs a matching down file.
 """
 
-from typing import List
+import re
+from pathlib import Path
+from typing import List, Tuple, Union
 
 from loguru import logger
 
 from .repository import db_connection, repo_query
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+_UP_RE = re.compile(r"^(\d+)\.surrealql$")
+_DOWN_RE = re.compile(r"^(\d+)_down\.surrealql$")
+
+
+def _strip_sql_comments(raw: str) -> str:
+    """Drop full-line ``--`` comments and blank lines, keeping newlines.
+
+    Only whole comment lines are removed. Joining lines with spaces (the old
+    behaviour) would let a trailing ``stmt; -- note`` comment out everything
+    that followed it in the file.
+    """
+    kept = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("--"):
+            continue
+        kept.append(line.rstrip())
+    return "\n".join(kept)
+
+
+def discover_migrations(
+    migrations_dir: Union[str, Path] = MIGRATIONS_DIR,
+) -> Tuple[List[Path], List[Path]]:
+    """Return ``(up_files, down_files)`` sorted by migration number.
+
+    Raises ``RuntimeError`` if the numbering has gaps or an up/down pair is
+    incomplete, so a half-added migration fails at startup instead of
+    silently shifting version numbers.
+    """
+    directory = Path(migrations_dir)
+    ups: dict = {}
+    downs: dict = {}
+    for path in directory.iterdir():
+        if not path.is_file():
+            continue
+        if m := _UP_RE.match(path.name):
+            ups[int(m.group(1))] = path
+        elif m := _DOWN_RE.match(path.name):
+            downs[int(m.group(1))] = path
+
+    if not ups:
+        raise RuntimeError(f"No migrations found in {directory}")
+
+    expected = set(range(1, max(ups) + 1))
+    missing_up = sorted(expected - set(ups))
+    missing_down = sorted(set(ups) - set(downs))
+    extra_down = sorted(set(downs) - set(ups))
+    problems = []
+    if missing_up:
+        problems.append(f"missing up migration(s): {missing_up}")
+    if missing_down:
+        problems.append(f"missing down migration(s): {missing_down}")
+    if extra_down:
+        problems.append(f"down migration(s) without an up file: {extra_down}")
+    if problems:
+        raise RuntimeError(
+            f"Inconsistent migrations in {directory}: " + "; ".join(problems)
+        )
+
+    numbers = sorted(ups)
+    return [ups[n] for n in numbers], [downs[n] for n in numbers]
 
 
 class AsyncMigration:
@@ -20,18 +90,10 @@ class AsyncMigration:
         self.sql = sql
 
     @classmethod
-    def from_file(cls, file_path: str) -> "AsyncMigration":
+    def from_file(cls, file_path: Union[str, Path]) -> "AsyncMigration":
         """Create migration from SQL file."""
-        with open(file_path, "r", encoding="utf-8") as file:
-            raw_content = file.read()
-            # Clean up SQL content
-            lines = []
-            for line in raw_content.split("\n"):
-                line = line.strip()
-                if line and not line.startswith("--"):
-                    lines.append(line)
-            sql = " ".join(lines)
-            return cls(sql)
+        raw_content = Path(file_path).read_text(encoding="utf-8")
+        return cls(_strip_sql_comments(raw_content))
 
     async def run(self, bump: bool = True) -> None:
         """Run the migration."""
@@ -93,130 +155,11 @@ class AsyncMigrationManager:
     Main migration manager with async support.
     """
 
-    def __init__(self):
-        """Initialize migration manager."""
-        self.up_migrations = [
-            AsyncMigration.from_file("open_notebook/database/migrations/1.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/2.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/3.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/4.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/5.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/6.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/7.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/8.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/9.surrealql"),
-            AsyncMigration.from_file("open_notebook/database/migrations/10.surrealql"),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/11.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/12.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/13.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/14.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/15.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/16.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/17.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/18.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/19.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/20.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/21.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/22.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/23.surrealql"
-            ),
-        ]
-        self.down_migrations = [
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/1_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/2_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/3_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/4_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/5_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/6_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/7_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/8_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/9_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/10_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/11_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/12_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/13_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/14_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/15_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/16_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/17_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/18_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/19_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/20_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/21_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/22_down.surrealql"
-            ),
-            AsyncMigration.from_file(
-                "open_notebook/database/migrations/23_down.surrealql"
-            ),
-        ]
+    def __init__(self, migrations_dir: Union[str, Path] = MIGRATIONS_DIR):
+        """Initialize migration manager from the migration files on disk."""
+        up_files, down_files = discover_migrations(migrations_dir)
+        self.up_migrations = [AsyncMigration.from_file(f) for f in up_files]
+        self.down_migrations = [AsyncMigration.from_file(f) for f in down_files]
         self.runner = AsyncMigrationRunner(
             up_migrations=self.up_migrations,
             down_migrations=self.down_migrations,

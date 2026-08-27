@@ -13,8 +13,9 @@ from api.models import (
     ModelResponse,
     ProviderAvailabilityResponse,
 )
+from api.routers._errors import internal_error
 from open_notebook.ai.connection_tester import test_individual_model
-from open_notebook.ai.key_provider import provision_provider_keys
+from open_notebook.ai.key_provider import provider_env_scope
 from open_notebook.ai.model_discovery import (
     discover_provider_models,
     get_provider_model_count,
@@ -199,7 +200,7 @@ async def get_models(
         raise
     except Exception as e:
         logger.error(f"Error fetching models: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error fetching models: {str(e)}")
+        raise internal_error(e, "Error fetching models")
 
 
 @router.post("/models", response_model=ModelResponse)
@@ -256,7 +257,7 @@ async def create_model(model_data: ModelCreate):
         raise
     except Exception as e:
         logger.error(f"Error creating model: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error creating model: {str(e)}")
+        raise internal_error(e, "Error creating model")
 
 
 @router.delete("/models/{model_id}")
@@ -276,7 +277,7 @@ async def delete_model(model_id: str):
         raise
     except Exception as e:
         logger.error(f"Error deleting model {model_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error deleting model: {str(e)}")
+        raise internal_error(e, "Error deleting model")
 
 
 @router.post("/models/{model_id}/test", response_model=ModelTestResponse)
@@ -325,9 +326,7 @@ async def get_default_models():
         raise
     except Exception as e:
         logger.error(f"Error fetching default models: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching default models: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching default models")
 
 
 # Defaults the app cannot function without — they can be reassigned but
@@ -379,9 +378,7 @@ async def update_default_models(defaults_data: DefaultModelsResponse):
         raise
     except Exception as e:
         logger.error(f"Error updating default models: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating default models: {str(e)}"
-        )
+        raise internal_error(e, "Error updating default models")
 
 
 @router.get("/models/providers", response_model=ProviderAvailabilityResponse)
@@ -448,12 +445,11 @@ async def get_provider_availability():
             or _check_openai_compatible_support("STT")
             or _check_openai_compatible_support("TTS")
         )
-        provider_status["anthropic_compatible"] = (
-            await _check_provider_has_credential("anthropic_compatible")
-            or (
-                bool((os.environ.get("ANTHROPIC_COMPATIBLE_BASE_URL") or "").strip())
-                and bool((os.environ.get("ANTHROPIC_COMPATIBLE_API_KEY") or "").strip())
-            )
+        provider_status["anthropic_compatible"] = await _check_provider_has_credential(
+            "anthropic_compatible"
+        ) or (
+            bool((os.environ.get("ANTHROPIC_COMPATIBLE_BASE_URL") or "").strip())
+            and bool((os.environ.get("ANTHROPIC_COMPATIBLE_API_KEY") or "").strip())
         )
 
         available_providers = [k for k, v in provider_status.items() if v]
@@ -521,9 +517,7 @@ async def get_provider_availability():
         raise
     except Exception as e:
         logger.error(f"Error checking provider availability: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error checking provider availability: {str(e)}"
-        )
+        raise internal_error(e, "Error checking provider availability")
 
 
 # =============================================================================
@@ -531,9 +525,7 @@ async def get_provider_availability():
 # =============================================================================
 
 
-@router.get(
-    "/models/discover/{provider}", response_model=List[DiscoveredModelResponse]
-)
+@router.get("/models/discover/{provider}", response_model=List[DiscoveredModelResponse])
 async def discover_models(provider: str):
     """
     Discover available models from a provider without registering them.
@@ -544,8 +536,10 @@ async def discover_models(provider: str):
     """
     try:
         # Provision DB-stored credentials into env vars before discovery
-        await provision_provider_keys(provider)
-        discovered = await discover_provider_models(provider)
+        # model_discovery reads provider keys from os.environ; expose DB-stored
+        # credentials only for the duration of the call (no process-wide writes).
+        async with provider_env_scope(provider):
+            discovered = await discover_provider_models(provider)
         return [
             DiscoveredModelResponse(
                 name=m.name,
@@ -562,7 +556,8 @@ async def discover_models(provider: str):
     except Exception as e:
         logger.error(f"Error discovering models for {provider}: {str(e)}")
         raise HTTPException(
-            status_code=500, detail="Error discovering models. Check server logs for details."
+            status_code=500,
+            detail="Error discovering models. Check server logs for details.",
         )
 
 
@@ -577,11 +572,12 @@ async def sync_models(provider: str):
     Returns counts of discovered, new, and existing models.
     """
     try:
-        # Provision DB-stored credentials into env vars before discovery
-        await provision_provider_keys(provider)
-        discovered, new, existing = await sync_provider_models(
-            provider, auto_register=True
-        )
+        # model_discovery reads provider keys from os.environ; expose DB-stored
+        # credentials only for the duration of the call (no process-wide writes).
+        async with provider_env_scope(provider):
+            discovered, new, existing = await sync_provider_models(
+                provider, auto_register=True
+            )
         return ProviderSyncResponse(
             provider=provider,
             discovered=discovered,
@@ -594,7 +590,10 @@ async def sync_models(provider: str):
         raise
     except Exception as e:
         logger.error(f"Error syncing models for {provider}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Error syncing models. Check server logs for details.")
+        raise HTTPException(
+            status_code=500,
+            detail="Error syncing models. Check server logs for details.",
+        )
 
 
 @router.post("/models/sync", response_model=AllProvidersSyncResponse)
@@ -634,9 +633,7 @@ async def sync_all_models():
         raise
     except Exception as e:
         logger.error(f"Error syncing all models: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error syncing all models: {str(e)}"
-        )
+        raise internal_error(e, "Error syncing all models")
 
 
 @router.get("/models/count/{provider}", response_model=ProviderModelCountResponse)
@@ -661,9 +658,7 @@ async def get_model_count(provider: str):
         raise
     except Exception as e:
         logger.error(f"Error getting model count for {provider}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error getting model count: {str(e)}"
-        )
+        raise internal_error(e, "Error getting model count")
 
 
 @router.get("/models/by-provider/{provider}", response_model=List[ModelResponse])
@@ -699,9 +694,7 @@ async def get_models_by_provider(provider: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching models for {provider}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching models: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching models")
 
 
 def _get_preferred_model(
@@ -843,6 +836,4 @@ async def auto_assign_defaults():
         raise
     except Exception as e:
         logger.error(f"Error auto-assigning defaults: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error auto-assigning defaults: {str(e)}"
-        )
+        raise internal_error(e, "Error auto-assigning defaults")

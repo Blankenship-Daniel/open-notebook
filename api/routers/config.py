@@ -1,4 +1,6 @@
 import asyncio
+import os
+import secrets
 import time
 import tomllib
 from pathlib import Path
@@ -8,12 +10,53 @@ from fastapi import APIRouter, Request
 from loguru import logger
 
 from open_notebook.database.repository import repo_query
+from open_notebook.exceptions import ConfigurationError
+from open_notebook.utils.encryption import get_secret_from_env
 from open_notebook.utils.version_utils import (
     compare_versions,
     get_version_from_github_async,
 )
 
 router = APIRouter()
+
+
+def check_updates_enabled() -> bool:
+    """Whether the API may contact GitHub to look for a newer release.
+
+    ``OPEN_NOTEBOOK_CHECK_UPDATES=false`` disables it (air-gapped deployments).
+    """
+    return os.environ.get(
+        "OPEN_NOTEBOOK_CHECK_UPDATES", "true"
+    ).strip().lower() not in (
+        "false",
+        "0",
+        "no",
+        "off",
+    )
+
+
+def request_is_authenticated(request: Request) -> bool:
+    """True if auth is disabled, or the request carries the deployment password.
+
+    ``/api/config`` is excluded from the auth middleware (the login page needs
+    ``dbStatus`` before it has a token), so the version fields - which would
+    tell an anonymous caller exactly which release is running - are only
+    returned when the bearer token matches. A misconfigured secret fails
+    closed, mirroring ``PasswordAuthMiddleware``.
+    """
+    try:
+        password = get_secret_from_env("OPEN_NOTEBOOK_PASSWORD")
+    except ConfigurationError:
+        return False
+    if not password:
+        return True
+
+    auth_header = request.headers.get("Authorization", "")
+    scheme, _, token = auth_header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return False
+    return secrets.compare_digest(token.strip().encode(), password.encode())
+
 
 # In-memory cache for version check results
 _version_cache: dict = {
@@ -124,12 +167,26 @@ async def get_config(request: Request):
     """
     Get frontend configuration.
 
-    Returns version information and health status.
+    Always returns ``dbStatus`` (the login page needs it before it has a
+    token). ``version``/``latestVersion``/``hasUpdate`` are only included when
+    the request is authenticated (or auth is disabled), so anonymous callers
+    can't fingerprint the running release. The GitHub update check can be
+    turned off with ``OPEN_NOTEBOOK_CHECK_UPDATES=false``.
     Note: The frontend determines the API URL via its own runtime-config endpoint,
     so this endpoint no longer returns apiUrl.
-
-    Also checks for version updates from GitHub (with caching and error handling).
     """
+    # Check database health
+    db_health = await check_database_health()
+    db_status = db_health["status"]
+
+    if db_status == "offline":
+        logger.warning(f"Database offline: {db_health.get('error', 'Unknown error')}")
+
+    response: dict = {"dbStatus": db_status}
+
+    if not request_is_authenticated(request):
+        return response
+
     # Get current version
     current_version = get_version()
 
@@ -138,22 +195,20 @@ async def get_config(request: Request):
     latest_version = None
     has_update = False
 
-    try:
-        latest_version, has_update = await get_latest_version_cached(current_version)
-    except Exception as e:
-        # Extra safety: ensure version check never breaks the config endpoint
-        logger.error(f"Unexpected error during version check: {e}")
+    if check_updates_enabled():
+        try:
+            latest_version, has_update = await get_latest_version_cached(
+                current_version
+            )
+        except Exception as e:
+            # Extra safety: ensure version check never breaks the config endpoint
+            logger.error(f"Unexpected error during version check: {e}")
 
-    # Check database health
-    db_health = await check_database_health()
-    db_status = db_health["status"]
-
-    if db_status == "offline":
-        logger.warning(f"Database offline: {db_health.get('error', 'Unknown error')}")
-
-    return {
-        "version": current_version,
-        "latestVersion": latest_version,
-        "hasUpdate": has_update,
-        "dbStatus": db_status,
-    }
+    response.update(
+        {
+            "version": current_version,
+            "latestVersion": latest_version,
+            "hasUpdate": has_update,
+        }
+    )
+    return response

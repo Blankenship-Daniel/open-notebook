@@ -472,14 +472,10 @@ class TestBuildSourceContext:
             "full_text": "e" + SOURCE_TRUNCATION_NOTICE,
         }
         notice_tokens = token_count(
-            _format_source_context(
-                {"sources": [notice_only], "insights": []}
-            )
+            _format_source_context({"sources": [notice_only], "insights": []})
         )
         one_character_tokens = token_count(
-            _format_source_context(
-                {"sources": [one_character], "insights": []}
-            )
+            _format_source_context({"sources": [one_character], "insights": []})
         )
         assert notice_tokens < one_character_tokens
 

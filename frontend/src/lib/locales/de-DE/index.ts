@@ -685,6 +685,7 @@ export const deDE = {
     deleteEpisodeTitle: "Episode löschen?",
     deleteEpisodeDesc: "Dadurch werden „{{name}}“ und die zugehörige Audiodatei dauerhaft entfernt.",
     audioUnavailable: "Audio nicht verfügbar",
+    playAudio: "Audio abspielen",
     segment: "Abschnitt",
     speaker: "Sprecher",
     profile: "Profil",

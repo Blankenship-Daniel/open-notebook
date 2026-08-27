@@ -16,6 +16,9 @@ describe('GET /config', () => {
     process.env = { ...originalEnv }
     delete process.env.API_URL
     delete process.env.NEXT_PUBLIC_API_URL
+    delete process.env.OPEN_NOTEBOOK_DIRECT_API
+    delete process.env.OPEN_NOTEBOOK_API_TIMEOUT_MS
+    delete process.env.NEXT_PUBLIC_API_TIMEOUT_MS
   })
 
   afterEach(() => {
@@ -33,6 +36,71 @@ describe('GET /config', () => {
     const response = await GET(request)
     const body = await response.json()
 
+    expect(body.apiUrl).toBe('https://configured.example.com')
+  })
+
+  it('defaults to the same-origin rewrite (empty apiUrl) and ignores the Host header', async () => {
+    const request = makeRequest({ host: 'evil.example.com', 'x-forwarded-proto': 'https' })
+
+    const response = await GET(request)
+    const body = await response.json()
+
+    expect(body.apiUrl).toBe('')
+  })
+
+  it('serves the default request timeout budget', async () => {
+    const body = await (await GET(makeRequest({}))).json()
+    expect(body.apiTimeoutMs).toBe(600000)
+  })
+
+  it('reads OPEN_NOTEBOOK_API_TIMEOUT_MS at request time (0 disables)', async () => {
+    process.env.OPEN_NOTEBOOK_API_TIMEOUT_MS = '0'
+    expect((await (await GET(makeRequest({}))).json()).apiTimeoutMs).toBe(0)
+
+    process.env.OPEN_NOTEBOOK_API_TIMEOUT_MS = '1200000'
+    expect((await (await GET(makeRequest({}))).json()).apiTimeoutMs).toBe(1200000)
+  })
+
+  it('falls back to the legacy NEXT_PUBLIC_API_TIMEOUT_MS and then to the default for invalid values', async () => {
+    process.env.NEXT_PUBLIC_API_TIMEOUT_MS = '90000'
+    expect((await (await GET(makeRequest({}))).json()).apiTimeoutMs).toBe(90000)
+
+    process.env.OPEN_NOTEBOOK_API_TIMEOUT_MS = 'soon'
+    delete process.env.NEXT_PUBLIC_API_TIMEOUT_MS
+    expect((await (await GET(makeRequest({}))).json()).apiTimeoutMs).toBe(600000)
+
+    process.env.OPEN_NOTEBOOK_API_TIMEOUT_MS = ''
+    expect((await (await GET(makeRequest({}))).json()).apiTimeoutMs).toBe(600000)
+  })
+})
+
+/**
+ * OPEN_NOTEBOOK_DIRECT_API=true opts into the historical zero-config
+ * behavior: derive `${proto}://${host}:5055` from the request. This is where
+ * the Host validation matters, so every malformed-Host case is asserted in
+ * this mode.
+ */
+describe('GET /config with OPEN_NOTEBOOK_DIRECT_API=true', () => {
+  const originalEnv = process.env
+
+  beforeEach(() => {
+    process.env = { ...originalEnv }
+    delete process.env.API_URL
+    delete process.env.NEXT_PUBLIC_API_URL
+    process.env.OPEN_NOTEBOOK_DIRECT_API = 'true'
+  })
+
+  afterEach(() => {
+    process.env = originalEnv
+  })
+
+  function makeRequest(headers: Record<string, string>) {
+    return new NextRequest('http://ignored.example/config', { headers })
+  }
+
+  it('still prefers an explicit API_URL over header detection', async () => {
+    process.env.API_URL = 'https://configured.example.com'
+    const body = await (await GET(makeRequest({ host: 'evil.example.com' }))).json()
     expect(body.apiUrl).toBe('https://configured.example.com')
   })
 

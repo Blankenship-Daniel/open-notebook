@@ -682,6 +682,7 @@ export const jaJP = {
     deleteEpisodeTitle: "エピソードを削除しますか？",
     deleteEpisodeDesc: "「{{name}}」とその音声ファイルを完全に削除します。",
     audioUnavailable: "音声が利用できません",
+    playAudio: "音声を再生",
     segment: "セグメント",
     speaker: "スピーカー",
     profile: "プロファイル",

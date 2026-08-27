@@ -682,6 +682,7 @@ export const frFR = {
     deleteEpisodeTitle: "Supprimer l'épisode ?",
     deleteEpisodeDesc: "Ceci supprimera définitivement “{{name}}” et son fichier audio.",
     audioUnavailable: "Audio indisponible",
+    playAudio: "Lire l'audio",
     segment: "Segment",
     speaker: "Intervenant",
     profile: "Profil",

@@ -8,7 +8,12 @@ from surreal_commands import CommandInput, CommandOutput, command
 from open_notebook.database.repository import ensure_record_id
 from open_notebook.domain.notebook import Source
 from open_notebook.domain.transformation import Transformation
-from open_notebook.exceptions import ConfigurationError
+from open_notebook.exceptions import (
+    ConfigurationError,
+    InvalidInputError,
+    NotFoundError,
+)
+from open_notebook.utils.content_state import validate_content_state
 
 try:
     from open_notebook.graphs.source import source_graph
@@ -43,7 +48,8 @@ class SourceProcessingOutput(CommandOutput):
         "wait_strategy": "exponential_jitter",
         "wait_min": 1,
         "wait_max": 120,  # Allow queue to drain
-        "stop_on": [ValueError, ConfigurationError],  # Don't retry validation/config errors
+        # Don't retry validation/config/not-found errors - they are permanent
+        "stop_on": [ValueError, ConfigurationError, NotFoundError, InvalidInputError],
         "retry_log_level": "debug",  # Avoid log noise during transaction conflicts
     },
 )
@@ -54,6 +60,11 @@ async def process_source_command(
     Process source content using the source_graph workflow
     """
     start_time = time.time()
+
+    # Guard every entry point (API, retry endpoint, generic job submission):
+    # file_path must live inside the uploads folder and url must pass the
+    # SSRF check. ValueError is in stop_on, so a rejected job fails at once.
+    content_state = await validate_content_state(input_data.content_state)
 
     try:
         logger.info(f"Starting source processing for source: {input_data.source_id}")
@@ -95,7 +106,7 @@ async def process_source_command(
         # overloads require the full state type (langgraph typing limitation).
         result = await source_graph.ainvoke(  # type: ignore[call-overload]
             {
-                "content_state": input_data.content_state,
+                "content_state": content_state,
                 "notebook_ids": input_data.notebook_ids,  # Use notebook_ids (plural) as expected by SourceState
                 "apply_transformations": transformations,
                 "embed": input_data.embed,
@@ -117,9 +128,7 @@ async def process_source_command(
         logger.info(
             f"Successfully processed source: {processed_source.id} in {processing_time:.2f}s"
         )
-        logger.info(
-            f"Created {insights_created} insights, embedding {embed_status}"
-        )
+        logger.info(f"Created {insights_created} insights, embedding {embed_status}")
 
         return SourceProcessingOutput(
             success=True,
@@ -140,9 +149,7 @@ async def process_source_command(
         raise
     except Exception as e:
         # Transient failure - will be retried (surreal-commands logs final failure)
-        logger.debug(
-            f"Transient error processing source {input_data.source_id}: {e}"
-        )
+        logger.debug(f"Transient error processing source {input_data.source_id}: {e}")
         raise
 
 
@@ -176,7 +183,8 @@ class RunTransformationOutput(CommandOutput):
         "wait_strategy": "exponential_jitter",
         "wait_min": 1,
         "wait_max": 60,
-        "stop_on": [ValueError, ConfigurationError],  # Don't retry validation/config errors
+        # Don't retry validation/config/not-found errors - they are permanent
+        "stop_on": [ValueError, ConfigurationError, NotFoundError, InvalidInputError],
         "retry_log_level": "debug",
     },
 )
@@ -241,19 +249,15 @@ async def run_transformation_command(
         )
 
     except ValueError as e:
-        # Validation errors are permanent failures - don't retry
-        processing_time = time.time() - start_time
+        # Validation errors are permanent failures. Re-raise so surreal-commands
+        # marks the job `failed` (stop_on prevents retries) - returning a
+        # success=False payload would leave the job `completed` and the UI
+        # reporting success (same reasoning as process_source_command).
         logger.error(
             f"Failed to run transformation {input_data.transformation_id} "
             f"on source {input_data.source_id}: {e}"
         )
-        return RunTransformationOutput(
-            success=False,
-            source_id=input_data.source_id,
-            transformation_id=input_data.transformation_id,
-            processing_time=processing_time,
-            error_message=str(e),
-        )
+        raise
     except Exception as e:
         # Transient failure - will be retried (surreal-commands logs final failure)
         logger.debug(

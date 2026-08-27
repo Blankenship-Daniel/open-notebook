@@ -145,7 +145,9 @@ Never pass user-provided file paths directly to file reading or content extracti
 Open Notebook currently uses simple password-based middleware (`PasswordAuthMiddleware`). This is suitable for single-user self-hosted deployments but should be hardened for production:
 
 - Set `OPEN_NOTEBOOK_PASSWORD` explicitly - there is no hardcoded default password; if it's unset, auth is fully disabled (all requests pass through unchecked)
-- Change the default encryption key (`OPEN_NOTEBOOK_ENCRYPTION_KEY`)
+- Set `OPEN_NOTEBOOK_ENCRYPTION_KEY` to a long random value (there is no default — the API refuses to start without it once credentials exist)
+- With a password configured, the interactive docs (`/docs`, `/redoc`, `/openapi.json`) are disabled, wrong passwords are logged with the client IP and throttled per IP with exponential backoff (429 + `Retry-After`)
+- `OPEN_NOTEBOOK_PASSWORD_FILE` / `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` fail closed: a missing, unreadable or empty secret file rejects every request / aborts startup rather than degrading to "no auth"
 - Consider deploying behind a reverse proxy with proper authentication (OAuth, OIDC)
 
 ### CORS
@@ -160,7 +162,7 @@ The default CORS configuration allows all origins (`allow_origins=["*"]`). `allo
 
 `OPEN_NOTEBOOK_ENCRYPTION_KEY` is used to encrypt API keys stored in SurrealDB. In production:
 
-- Set a strong, unique key (do not use the default)
+- Set a strong, unique key — there is no default. The Fernet key is derived with `hashlib.scrypt` (n=2^15, r=8, p=1) plus a fixed application salt (`open_notebook/utils/encryption.py`); tokens carry a `v2:` prefix. Un-prefixed tokens from older releases (unsalted SHA-256 derivation) still decrypt and are upgraded on re-save
 - Use Docker secrets via `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` when possible
 - Never log or expose this value
 

@@ -682,6 +682,7 @@ export const itIT = {
     deleteEpisodeTitle: "Eliminare l'episodio?",
     deleteEpisodeDesc: "Questo rimuoverà \"{{name}}\" e il suo file audio permanentemente.",
     audioUnavailable: "Audio non disponibile",
+    playAudio: "Riproduci audio",
     segment: "Segmento",
     speaker: "Speaker",
     profile: "Profilo",

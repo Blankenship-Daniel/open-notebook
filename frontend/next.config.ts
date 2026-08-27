@@ -15,12 +15,32 @@ const nextConfig: NextConfig = {
   ...(allowedDevOrigins && allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
 
   // Experimental features
-  // Type assertion needed: proxyClientMaxBodySize is valid in Next.js 15 but types lag behind
   experimental: {
     // Increase proxy body size limit for file uploads (default is 10MB)
     // This allows larger files to be uploaded through the /api/* rewrite proxy to FastAPI
     proxyClientMaxBodySize: '100mb',
-  } as NextConfig['experimental'],
+  },
+
+  // Static security headers. The Content-Security-Policy is NOT here: it
+  // needs a per-request nonce for Next's own inline scripts, so it is set in
+  // src/proxy.ts (see the rationale there). Everything below is
+  // request-independent and applies to every response, assets included.
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          // Legacy equivalent of CSP frame-ancestors 'self'.
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          // Nothing in the app uses these. Sensors/autoplay/PiP are left
+          // unrestricted so the YouTube embed's `allow` list keeps working.
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+        ],
+      },
+    ]
+  },
 
   // API Rewrites: Proxy /api/* requests to FastAPI backend
   // This simplifies reverse proxy configuration - users only need to proxy to port 8502

@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { getApiErrorMessage } from '@/lib/utils/error-handler'
 import { searchApi } from '@/lib/api/search'
-import { API_TIMEOUT_MS } from '@/lib/api/client'
+import { getApiTimeoutMs } from '@/lib/config'
 import { AskStreamEvent } from '@/lib/types/search'
 
 interface AskModels {
@@ -33,10 +33,11 @@ interface AskState {
 //
 // This is an *idle* timeout — it is re-armed on every received chunk — not a
 // wall-clock cap, so a slow-but-healthy stream never trips it. The window is
-// aligned to the same budget as the API client (NEXT_PUBLIC_API_TIMEOUT_MS,
-// default 10 min; 0 disables the timeout) so slow local models (Ollama, LM
-// Studio) that legitimately take a while between events aren't cut off mid-stream.
-const STREAM_IDLE_TIMEOUT_MS = API_TIMEOUT_MS
+// aligned to the same budget as the API client (OPEN_NOTEBOOK_API_TIMEOUT_MS
+// served at runtime through /config, default 10 min; 0 disables the timeout)
+// so slow local models (Ollama, LM Studio) that legitimately take a while
+// between events aren't cut off mid-stream. Read on every arm, not at module
+// load, because the value only becomes known once the runtime config loads.
 
 export function useAsk() {
   const { t } = useTranslation()
@@ -76,13 +77,14 @@ export function useAsk() {
   // `catch` swallows the resulting AbortError) and clears the loading state.
   const armStreamTimeout = useCallback(() => {
     clearStreamTimeout()
-    if (STREAM_IDLE_TIMEOUT_MS <= 0) return // 0 = watchdog disabled
+    const idleTimeoutMs = getApiTimeoutMs()
+    if (idleTimeoutMs <= 0) return // 0 = watchdog disabled
     streamTimeoutRef.current = setTimeout(() => {
       abortControllerRef.current?.abort()
       if (mountedRef.current) {
         setState(prev => (prev.isStreaming ? { ...prev, isStreaming: false } : prev))
       }
-    }, STREAM_IDLE_TIMEOUT_MS)
+    }, idleTimeoutMs)
   }, [clearStreamTimeout])
 
   const stopStreaming = useCallback((finalAnswer?: string | null) => {

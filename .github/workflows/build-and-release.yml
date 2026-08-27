@@ -33,7 +33,9 @@ jobs:
         id: version
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          # The value is interpolated into later steps; only accept a plain version string.
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]] || { echo "::error::invalid version '$VERSION' in pyproject.toml"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Extracted version: $VERSION"
 
       - name: Check for Docker Hub credentials
@@ -42,11 +44,11 @@ jobs:
           SECRET_DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           SECRET_DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         run: |
-          if [[ -n ""$SECRET_DOCKER_USERNAME"" && -n ""$SECRET_DOCKER_PASSWORD"" ]]; then
-            echo "has_dockerhub_secrets=true" >> $GITHUB_OUTPUT
+          if [[ -n "$SECRET_DOCKER_USERNAME" && -n "$SECRET_DOCKER_PASSWORD" ]]; then
+            echo "has_dockerhub_secrets=true" >> "$GITHUB_OUTPUT"
             echo "Docker Hub credentials available"
           else
-            echo "has_dockerhub_secrets=false" >> $GITHUB_OUTPUT
+            echo "has_dockerhub_secrets=false" >> "$GITHUB_OUTPUT"
             echo "Docker Hub credentials not available - will only push to GHCR"
           fi
 
@@ -95,34 +97,35 @@ jobs:
         id: tags-regular
         env:
           ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
-          GITHUB_EVENT_INPUTS_PUSH_LATEST: ${{ github.event.inputs.push_latest }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_EVENT_RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
           ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
+          GITHUB_EVENT_INPUTS_PUSH_LATEST: ${{ github.event.inputs.push_latest }}
+          GITHUB_EVENT_RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          TAGS=""$ENV_GHCR_IMAGE":${{ needs.extract-version.outputs.version }}"
+          TAGS="$ENV_GHCR_IMAGE:$VERSION"
 
           # Determine if we should push latest tags
-          PUSH_LATEST=""$GITHUB_EVENT_INPUTS_PUSH_LATEST""
+          PUSH_LATEST="$GITHUB_EVENT_INPUTS_PUSH_LATEST"
           if [[ -z "$PUSH_LATEST" ]]; then
             PUSH_LATEST="false"
           fi
 
           # Add GHCR latest tag if requested or for non-prerelease releases
-          if [[ "$PUSH_LATEST" == "true" ]] || [[ ""$GITHUB_EVENT_NAME"" == "release" && ""$GITHUB_EVENT_RELEASE_PRERELEASE"" != "true" ]]; then
-            TAGS="${TAGS},"$ENV_GHCR_IMAGE":v1-latest"
+          if [[ "$PUSH_LATEST" == "true" ]] || [[ "$GITHUB_EVENT_NAME" == "release" && "$GITHUB_EVENT_RELEASE_PRERELEASE" != "true" ]]; then
+            TAGS="${TAGS},$ENV_GHCR_IMAGE:v1-latest"
           fi
 
           # Add Docker Hub tags if credentials available
-          if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-            TAGS="${TAGS},"$ENV_DOCKERHUB_IMAGE":${{ needs.extract-version.outputs.version }}"
+          if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+            TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:$VERSION"
 
-            if [[ "$PUSH_LATEST" == "true" ]] || [[ ""$GITHUB_EVENT_NAME"" == "release" && ""$GITHUB_EVENT_RELEASE_PRERELEASE"" != "true" ]]; then
-              TAGS="${TAGS},"$ENV_DOCKERHUB_IMAGE":v1-latest"
+            if [[ "$PUSH_LATEST" == "true" ]] || [[ "$GITHUB_EVENT_NAME" == "release" && "$GITHUB_EVENT_RELEASE_PRERELEASE" != "true" ]]; then
+              TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:v1-latest"
             fi
           fi
 
-          echo "tags=${TAGS}" >> $GITHUB_OUTPUT
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "Generated tags: ${TAGS}"
 
       - name: Build and push regular image
@@ -187,34 +190,35 @@ jobs:
         id: tags-single
         env:
           ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
-          GITHUB_EVENT_INPUTS_PUSH_LATEST: ${{ github.event.inputs.push_latest }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_EVENT_RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
           ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
+          GITHUB_EVENT_INPUTS_PUSH_LATEST: ${{ github.event.inputs.push_latest }}
+          GITHUB_EVENT_RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          TAGS=""$ENV_GHCR_IMAGE":${{ needs.extract-version.outputs.version }}-single"
+          TAGS="$ENV_GHCR_IMAGE:$VERSION-single"
 
           # Determine if we should push latest tags
-          PUSH_LATEST=""$GITHUB_EVENT_INPUTS_PUSH_LATEST""
+          PUSH_LATEST="$GITHUB_EVENT_INPUTS_PUSH_LATEST"
           if [[ -z "$PUSH_LATEST" ]]; then
             PUSH_LATEST="false"
           fi
 
           # Add GHCR latest tag if requested or for non-prerelease releases
-          if [[ "$PUSH_LATEST" == "true" ]] || [[ ""$GITHUB_EVENT_NAME"" == "release" && ""$GITHUB_EVENT_RELEASE_PRERELEASE"" != "true" ]]; then
-            TAGS="${TAGS},"$ENV_GHCR_IMAGE":v1-latest-single"
+          if [[ "$PUSH_LATEST" == "true" ]] || [[ "$GITHUB_EVENT_NAME" == "release" && "$GITHUB_EVENT_RELEASE_PRERELEASE" != "true" ]]; then
+            TAGS="${TAGS},$ENV_GHCR_IMAGE:v1-latest-single"
           fi
 
           # Add Docker Hub tags if credentials available
-          if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-            TAGS="${TAGS},"$ENV_DOCKERHUB_IMAGE":${{ needs.extract-version.outputs.version }}-single"
+          if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+            TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:$VERSION-single"
 
-            if [[ "$PUSH_LATEST" == "true" ]] || [[ ""$GITHUB_EVENT_NAME"" == "release" && ""$GITHUB_EVENT_RELEASE_PRERELEASE"" != "true" ]]; then
-              TAGS="${TAGS},"$ENV_DOCKERHUB_IMAGE":v1-latest-single"
+            if [[ "$PUSH_LATEST" == "true" ]] || [[ "$GITHUB_EVENT_NAME" == "release" && "$GITHUB_EVENT_RELEASE_PRERELEASE" != "true" ]]; then
+              TAGS="${TAGS},$ENV_DOCKERHUB_IMAGE:v1-latest-single"
             fi
           fi
 
-          echo "tags=${TAGS}" >> $GITHUB_OUTPUT
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "Generated tags: ${TAGS}"
 
       - name: Build and push single-container image
@@ -241,60 +245,66 @@ jobs:
     steps:
       - name: Build Summary
         env:
-          GITHUB_EVENT_INPUTS_PUSH_LATEST_____FALSE_: ${{ github.event.inputs.push_latest || 'false' }}
           ENV_GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
           ENV_DOCKERHUB_IMAGE: ${{ env.DOCKERHUB_IMAGE }}
+          VERSION: ${{ needs.extract-version.outputs.version }}
+          HAS_DOCKERHUB_SECRETS: ${{ needs.extract-version.outputs.has_dockerhub_secrets }}
+          BUILD_REGULAR_RESULT: ${{ needs.build-regular.result }}
+          BUILD_SINGLE_RESULT: ${{ needs.build-single.result }}
+          PUSH_LATEST_DISPLAY: ${{ github.event.inputs.push_latest || 'false' }}
           GITHUB_EVENT_INPUTS_PUSH_LATEST: ${{ github.event.inputs.push_latest }}
         run: |
-          echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** ${{ needs.extract-version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Push v1-Latest:** "$GITHUB_EVENT_INPUTS_PUSH_LATEST_____FALSE_"" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Registries:" >> $GITHUB_STEP_SUMMARY
-          echo "✅ **GHCR:** \`"$ENV_GHCR_IMAGE"\`" >> $GITHUB_STEP_SUMMARY
-          if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-            echo "✅ **Docker Hub:** \`"$ENV_DOCKERHUB_IMAGE"\`" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "⏭️ **Docker Hub:** Skipped (credentials not configured)" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Images Built:" >> $GITHUB_STEP_SUMMARY
-
-          if [[ "${{ needs.build-regular.result }}" == "success" ]]; then
-            echo "✅ **Regular (GHCR):** \`"$ENV_GHCR_IMAGE":${{ needs.extract-version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-            if [[ ""$GITHUB_EVENT_INPUTS_PUSH_LATEST"" == "true" ]]; then
-              echo "✅ **Regular v1-Latest (GHCR):** \`"$ENV_GHCR_IMAGE":v1-latest\`" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Build Summary"
+            echo "**Version:** $VERSION"
+            echo "**Push v1-Latest:** $PUSH_LATEST_DISPLAY"
+            echo ""
+            echo "### Registries:"
+            echo "✅ **GHCR:** \`$ENV_GHCR_IMAGE\`"
+            if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+              echo "✅ **Docker Hub:** \`$ENV_DOCKERHUB_IMAGE\`"
+            else
+              echo "⏭️ **Docker Hub:** Skipped (credentials not configured)"
             fi
-            if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-              echo "✅ **Regular (Docker Hub):** \`"$ENV_DOCKERHUB_IMAGE":${{ needs.extract-version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
-              if [[ ""$GITHUB_EVENT_INPUTS_PUSH_LATEST"" == "true" ]]; then
-                echo "✅ **Regular v1-Latest (Docker Hub):** \`"$ENV_DOCKERHUB_IMAGE":v1-latest\`" >> $GITHUB_STEP_SUMMARY
+            echo ""
+            echo "### Images Built:"
+
+            if [[ "$BUILD_REGULAR_RESULT" == "success" ]]; then
+              echo "✅ **Regular (GHCR):** \`$ENV_GHCR_IMAGE:$VERSION\`"
+              if [[ "$GITHUB_EVENT_INPUTS_PUSH_LATEST" == "true" ]]; then
+                echo "✅ **Regular v1-Latest (GHCR):** \`$ENV_GHCR_IMAGE:v1-latest\`"
               fi
-            fi
-          elif [[ "${{ needs.build-regular.result }}" == "skipped" ]]; then
-            echo "⏭️ **Regular:** Skipped" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ **Regular:** Failed" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          if [[ "${{ needs.build-single.result }}" == "success" ]]; then
-            echo "✅ **Single (GHCR):** \`"$ENV_GHCR_IMAGE":${{ needs.extract-version.outputs.version }}-single\`" >> $GITHUB_STEP_SUMMARY
-            if [[ ""$GITHUB_EVENT_INPUTS_PUSH_LATEST"" == "true" ]]; then
-              echo "✅ **Single v1-Latest (GHCR):** \`"$ENV_GHCR_IMAGE":v1-latest-single\`" >> $GITHUB_STEP_SUMMARY
-            fi
-            if [[ "${{ needs.extract-version.outputs.has_dockerhub_secrets }}" == "true" ]]; then
-              echo "✅ **Single (Docker Hub):** \`"$ENV_DOCKERHUB_IMAGE":${{ needs.extract-version.outputs.version }}-single\`" >> $GITHUB_STEP_SUMMARY
-              if [[ ""$GITHUB_EVENT_INPUTS_PUSH_LATEST"" == "true" ]]; then
-                echo "✅ **Single v1-Latest (Docker Hub):** \`"$ENV_DOCKERHUB_IMAGE":v1-latest-single\`" >> $GITHUB_STEP_SUMMARY
+              if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+                echo "✅ **Regular (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:$VERSION\`"
+                if [[ "$GITHUB_EVENT_INPUTS_PUSH_LATEST" == "true" ]]; then
+                  echo "✅ **Regular v1-Latest (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:v1-latest\`"
+                fi
               fi
+            elif [[ "$BUILD_REGULAR_RESULT" == "skipped" ]]; then
+              echo "⏭️ **Regular:** Skipped"
+            else
+              echo "❌ **Regular:** Failed"
             fi
-          elif [[ "${{ needs.build-single.result }}" == "skipped" ]]; then
-            echo "⏭️ **Single:** Skipped" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ **Single:** Failed" >> $GITHUB_STEP_SUMMARY
-          fi
 
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Platforms:" >> $GITHUB_STEP_SUMMARY
-          echo "- linux/amd64" >> $GITHUB_STEP_SUMMARY
-          echo "- linux/arm64" >> $GITHUB_STEP_SUMMARY
+            if [[ "$BUILD_SINGLE_RESULT" == "success" ]]; then
+              echo "✅ **Single (GHCR):** \`$ENV_GHCR_IMAGE:$VERSION-single\`"
+              if [[ "$GITHUB_EVENT_INPUTS_PUSH_LATEST" == "true" ]]; then
+                echo "✅ **Single v1-Latest (GHCR):** \`$ENV_GHCR_IMAGE:v1-latest-single\`"
+              fi
+              if [[ "$HAS_DOCKERHUB_SECRETS" == "true" ]]; then
+                echo "✅ **Single (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:$VERSION-single\`"
+                if [[ "$GITHUB_EVENT_INPUTS_PUSH_LATEST" == "true" ]]; then
+                  echo "✅ **Single v1-Latest (Docker Hub):** \`$ENV_DOCKERHUB_IMAGE:v1-latest-single\`"
+                fi
+              fi
+            elif [[ "$BUILD_SINGLE_RESULT" == "skipped" ]]; then
+              echo "⏭️ **Single:** Skipped"
+            else
+              echo "❌ **Single:** Failed"
+            fi
+
+            echo ""
+            echo "### Platforms:"
+            echo "- linux/amd64"
+            echo "- linux/arm64"
+          } >> "$GITHUB_STEP_SUMMARY"

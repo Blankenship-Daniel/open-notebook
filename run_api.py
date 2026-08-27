@@ -17,7 +17,8 @@ if __name__ == "__main__":
     # Default configuration
     host = os.getenv("API_HOST", "127.0.0.1")
     port = int(os.getenv("API_PORT", "5055"))
-    reload = os.getenv("API_RELOAD", "true").lower() == "true"
+    # Auto-reload watches the whole repo; opt in for development (make api/dev).
+    reload = os.getenv("API_RELOAD", "false").lower() == "true"
 
     print(f"Starting Open Notebook API server on {host}:{port}")
     print(f"Reload mode: {reload}")

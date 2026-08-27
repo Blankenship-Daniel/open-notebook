@@ -11,6 +11,7 @@ from api.models import (
     NotebookUpdate,
     RecentlyViewedResponse,
 )
+from api.routers._errors import internal_error
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.notebook import Notebook, Source
 from open_notebook.exceptions import (
@@ -124,9 +125,7 @@ async def get_notebooks(
         raise
     except Exception as e:
         logger.error(f"Error fetching notebooks: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching notebooks: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching notebooks")
 
 
 @router.post("/notebooks", response_model=NotebookResponse)
@@ -157,9 +156,7 @@ async def create_notebook(notebook: NotebookCreate):
         raise
     except Exception as e:
         logger.error(f"Error creating notebook: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error creating notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error creating notebook")
 
 
 @router.get("/recently-viewed", response_model=List[RecentlyViewedResponse])
@@ -233,10 +230,7 @@ async def get_notebook_delete_preview(notebook_id: str):
         raise
     except Exception as e:
         logger.error(f"Error getting delete preview for notebook {notebook_id}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error fetching notebook deletion preview: {str(e)}",
-        )
+        raise internal_error(e, "Error fetching notebook deletion preview")
 
 
 @router.get("/notebooks/{notebook_id}", response_model=NotebookResponse)
@@ -274,9 +268,7 @@ async def get_notebook(notebook_id: str):
         raise
     except Exception as e:
         logger.error(f"Error fetching notebook {notebook_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error fetching notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error fetching notebook")
 
 
 @router.put("/notebooks/{notebook_id}", response_model=NotebookResponse)
@@ -338,9 +330,7 @@ async def update_notebook(notebook_id: str, notebook_update: NotebookUpdate):
         raise
     except Exception as e:
         logger.error(f"Error updating notebook {notebook_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error updating notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error updating notebook")
 
 
 @router.post("/notebooks/{notebook_id}/sources/{source_id}")
@@ -381,9 +371,7 @@ async def add_source_to_notebook(notebook_id: str, source_id: str):
         logger.error(
             f"Error linking source {source_id} to notebook {notebook_id}: {str(e)}"
         )
-        raise HTTPException(
-            status_code=500, detail=f"Error linking source to notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error linking source to notebook")
 
 
 @router.delete("/notebooks/{notebook_id}/sources/{source_id}")
@@ -413,9 +401,7 @@ async def remove_source_from_notebook(notebook_id: str, source_id: str):
         logger.error(
             f"Error removing source {source_id} from notebook {notebook_id}: {str(e)}"
         )
-        raise HTTPException(
-            status_code=500, detail=f"Error removing source from notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error removing source from notebook")
 
 
 @router.delete("/notebooks/{notebook_id}", response_model=NotebookDeleteResponse)
@@ -455,6 +441,4 @@ async def delete_notebook(
         raise
     except Exception as e:
         logger.error(f"Error deleting notebook {notebook_id}: {str(e)}")
-        raise HTTPException(
-            status_code=500, detail=f"Error deleting notebook: {str(e)}"
-        )
+        raise internal_error(e, "Error deleting notebook")

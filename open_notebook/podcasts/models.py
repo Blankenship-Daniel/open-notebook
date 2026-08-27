@@ -25,9 +25,9 @@ async def _resolve_model_config(
         if credential:
             config = credential.to_esperanto_config()
     if not config:
-        from open_notebook.ai.key_provider import provision_provider_keys
+        from open_notebook.ai.key_provider import get_provider_config
 
-        await provision_provider_keys(model.provider)
+        config = await get_provider_config(model.provider)
     if max_tokens is not None:
         config = {**config, "max_tokens": max_tokens}
     return (model.provider, model.name, config)
@@ -142,9 +142,7 @@ class SpeakerProfile(ObjectModel):
     description: Optional[str] = Field(None, description="Profile description")
 
     # Model registry reference
-    voice_model: Optional[str] = Field(
-        None, description="Model record ID for TTS"
-    )
+    voice_model: Optional[str] = Field(None, description="Model record ID for TTS")
 
     speakers: List[Dict[str, Any]] = Field(
         ..., description="Array of speaker configurations"
@@ -194,9 +192,7 @@ class SpeakerProfile(ObjectModel):
         return None
 
     @classmethod
-    async def resolve(
-        cls, ref: Union[str, RecordID]
-    ) -> Optional["SpeakerProfile"]:
+    async def resolve(cls, ref: Union[str, RecordID]) -> Optional["SpeakerProfile"]:
         """Resolve a speaker profile by record ID or by unique name.
 
         The API contract accepts speaker profiles by NAME (see

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
-import { InfoIcon, RefreshCcw, Trash2 } from 'lucide-react'
+import { InfoIcon, Play, RefreshCcw, Trash2 } from 'lucide-react'
 
 import apiClient from '@/lib/api/client'
 import { resolvePodcastAssetUrl } from '@/lib/api/podcasts'
@@ -155,51 +155,101 @@ function extractTranscriptEntries(transcript: unknown): TranscriptEntry[] {
 
 export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: EpisodeCardProps) {
   const { t, language } = useTranslation()
+  // Audio is loaded lazily on the first "play" click: the file is served by
+  // a protected endpoint, so it has to be fetched with the auth header and
+  // handed to <audio> as a blob object URL. Doing that on mount would
+  // download every episode's full MP3 for every card in the list.
+  const [audioRequestedBy, setAudioRequestedBy] = useState<'card' | 'dialog' | null>(null)
   const [audioSrc, setAudioSrc] = useState<string | undefined>()
-  const [audioError, setAudioError] = useState<string | null>(null)
+  const [audioLoading, setAudioLoading] = useState(false)
+  const [audioFailed, setAudioFailed] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
 
   const outlineSegments = useMemo(() => extractOutlineSegments(episode.outline), [episode.outline])
   const transcriptEntries = useMemo(() => extractTranscriptEntries(episode.transcript), [episode.transcript])
 
+  // Only the protected `audio_url` is playable; the raw `audio_file` path is
+  // a server filesystem location, not something the browser can fetch.
+  const hasAudio = Boolean(episode.audio_url)
+
   useEffect(() => {
-    let revokeUrl: string | undefined
-    setAudioError(null)
+    if (!audioRequestedBy || !episode.audio_url) return
 
-    // If backend exposed a protected endpoint, fetch it with auth headers
+    // `cancelled` covers the unmount-before-resolve race: a blob URL created
+    // after cleanup ran would otherwise never be revoked (and setState would
+    // land on an unmounted component).
+    let cancelled = false
+    let objectUrl: string | undefined
+
     const loadProtectedAudio = async () => {
-      // First resolve the audio URL
-      const directAudioUrl = await resolvePodcastAssetUrl(episode.audio_url ?? episode.audio_file)
-
-      if (!directAudioUrl || !episode.audio_url) {
-        setAudioSrc(directAudioUrl)
-        return
-      }
-
       try {
+        const directAudioUrl = await resolvePodcastAssetUrl(episode.audio_url)
+        if (!directAudioUrl) {
+          throw new Error('Podcast audio URL is not a relative API path')
+        }
         // apiClient attaches the auth header; directAudioUrl is absolute so
         // the dynamic baseURL is ignored.
         const response = await apiClient.get<Blob>(directAudioUrl, {
           responseType: 'blob',
         })
-
-        revokeUrl = URL.createObjectURL(response.data)
-        setAudioSrc(revokeUrl)
+        const url = URL.createObjectURL(response.data)
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        objectUrl = url
+        setAudioSrc(url)
       } catch (error) {
+        if (cancelled) return
         console.error('Unable to load podcast audio', error)
-        setAudioError(t('podcasts.audioUnavailable'))
+        setAudioFailed(true)
         setAudioSrc(undefined)
+      } finally {
+        if (!cancelled) setAudioLoading(false)
       }
     }
 
     void loadProtectedAudio()
 
     return () => {
-      if (revokeUrl) {
-        URL.revokeObjectURL(revokeUrl)
+      cancelled = true
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl)
       }
     }
-  }, [episode.audio_url, episode.audio_file, t])
+  }, [audioRequestedBy, episode.audio_url])
+
+  // The same player is offered on the card and inside the details dialog;
+  // whichever surface the user clicked autoplays once the blob is ready.
+  const renderAudio = (surface: 'card' | 'dialog') => {
+    if (!hasAudio) return null
+    if (audioSrc) {
+      return (
+        <div className="rounded-md border bg-card p-2">
+          <audio controls autoPlay={audioRequestedBy === surface} src={audioSrc} className="w-full" />
+        </div>
+      )
+    }
+    if (audioFailed) {
+      return <p className="text-sm text-destructive">{t('podcasts.audioUnavailable')}</p>
+    }
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          setAudioFailed(false)
+          setAudioLoading(true)
+          setAudioRequestedBy(surface)
+        }}
+        disabled={audioLoading}
+        aria-label={t('podcasts.playAudio')}
+      >
+        <Play className="mr-2 h-4 w-4" />
+        {audioLoading ? t('common.loading') : t('podcasts.playAudio')}
+      </Button>
+    )
+  }
 
   const distance = episode.created
     ? formatDistanceToNow(new Date(episode.created), {
@@ -256,13 +306,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 overflow-hidden">
-                  {audioSrc ? (
-                    <div className="rounded-md border bg-card p-2">
-                      <audio controls preload="none" src={audioSrc} className="w-full" />
-                    </div>
-                  ) : audioError ? (
-                    <p className="text-sm text-destructive">{audioError}</p>
-                  ) : null}
+                  {renderAudio('dialog')}
 
                   <Tabs defaultValue="summary" className="h-[60vh] flex flex-col">
                     <TabsList className="grid w-full grid-cols-3">
@@ -430,13 +474,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
           </div>
         </div>
 
-        {audioSrc ? (
-          <div className="rounded-md border bg-card p-2">
-            <audio controls preload="none" src={audioSrc} className="w-full" />
-          </div>
-        ) : audioError ? (
-          <p className="text-sm text-destructive">{audioError}</p>
-        ) : null}
+        {renderAudio('card')}
 
         {isFailed && episode.error_message ? (
           <div className="rounded-md border border-destructive/30 bg-destructive-tint p-3">

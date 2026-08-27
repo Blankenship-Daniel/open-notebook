@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import threading
 from typing import Annotated, Optional
 
 from ai_prompter import Prompter
@@ -8,10 +9,11 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.graph.state import CompiledStateGraph
 from typing_extensions import TypedDict
 
 from open_notebook.ai.provision import provision_langchain_model
-from open_notebook.config import LANGGRAPH_CHECKPOINT_FILE
+from open_notebook.config import LANGGRAPH_CHECKPOINT_FILE, ensure_data_dirs
 from open_notebook.domain.notebook import Notebook
 from open_notebook.exceptions import OpenNotebookError
 from open_notebook.utils import clean_thinking_content
@@ -35,7 +37,16 @@ def call_model_with_messages(state: ThreadState, config: RunnableConfig) -> dict
             "model_override"
         )
 
-        # Handle async model provisioning from sync context
+        # Handle async model provisioning from sync context.
+        #
+        # This node is deliberately synchronous: the graph is compiled with the
+        # sync SqliteSaver checkpointer (langgraph raises on `ainvoke` with it -
+        # AsyncSqliteSaver needs a per-event-loop aiosqlite connection managed
+        # by the API lifespan), and api/routers/chat.py runs `graph.invoke` in a
+        # worker thread via asyncio.to_thread. In that thread there is no
+        # running loop, so the `asyncio.run` branch below is the one normally
+        # taken; the thread-pool branch only exists for callers that invoke the
+        # graph from inside an event loop.
         def run_in_new_loop():
             """Run the async function in a new event loop"""
             new_loop = asyncio.new_event_loop()
@@ -85,14 +96,42 @@ def call_model_with_messages(state: ThreadState, config: RunnableConfig) -> dict
         raise error_class(user_message) from e
 
 
-conn = sqlite3.connect(
-    LANGGRAPH_CHECKPOINT_FILE,
-    check_same_thread=False,
-)
-memory = SqliteSaver(conn)
+# The chat checkpointer is created lazily, on first use, instead of at import
+# time: importing this module must not open (or create) the SQLite file, and
+# the data directory is created by the process entry point (see
+# open_notebook.config.ensure_data_dirs).
+_checkpointer: Optional[SqliteSaver] = None
+_graph: Optional[CompiledStateGraph] = None
+_graph_lock = threading.Lock()
 
-agent_state = StateGraph(ThreadState)
-agent_state.add_node("agent", call_model_with_messages)
-agent_state.add_edge(START, "agent")
-agent_state.add_edge("agent", END)
-graph = agent_state.compile(checkpointer=memory)
+
+def get_checkpointer() -> SqliteSaver:
+    """Return the process-wide SqliteSaver for chat threads (created on first call)."""
+    global _checkpointer
+    if _checkpointer is None:
+        ensure_data_dirs()
+        conn = sqlite3.connect(
+            LANGGRAPH_CHECKPOINT_FILE,
+            check_same_thread=False,
+        )
+        _checkpointer = SqliteSaver(conn)
+    return _checkpointer
+
+
+def build_graph(checkpointer: Optional[SqliteSaver] = None) -> CompiledStateGraph:
+    """Compile the chat graph with the given (or the shared) checkpointer."""
+    agent_state = StateGraph(ThreadState)
+    agent_state.add_node("agent", call_model_with_messages)
+    agent_state.add_edge(START, "agent")
+    agent_state.add_edge("agent", END)
+    return agent_state.compile(checkpointer=checkpointer or get_checkpointer())
+
+
+def get_graph() -> CompiledStateGraph:
+    """Return the compiled chat graph, building it (and the checkpointer) once."""
+    global _graph
+    if _graph is None:
+        with _graph_lock:
+            if _graph is None:
+                _graph = build_graph()
+    return _graph

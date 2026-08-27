@@ -680,6 +680,7 @@ export const enUS = {
     deleteEpisodeTitle: "Delete episode?",
     deleteEpisodeDesc: "This will remove “{{name}}” and its audio file permanently.",
     audioUnavailable: "Audio unavailable",
+    playAudio: "Play audio",
     segment: "Segment",
     speaker: "Speaker",
     profile: "Profile",

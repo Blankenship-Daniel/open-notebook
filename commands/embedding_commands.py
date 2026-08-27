@@ -15,8 +15,15 @@ from surreal_commands import CommandInput, CommandOutput, command, submit_comman
 
 from open_notebook.ai.models import model_manager
 from open_notebook.database.repository import ensure_record_id, repo_insert, repo_query
+
+# Max source_embedding records per INSERT (see embed())
+EMBEDDING_INSERT_BATCH = 200
 from open_notebook.domain.notebook import Note, Source, SourceInsight
-from open_notebook.exceptions import ConfigurationError
+from open_notebook.exceptions import (
+    ConfigurationError,
+    InvalidInputError,
+    NotFoundError,
+)
 from open_notebook.utils.chunking import ContentType, chunk_text, detect_content_type
 from open_notebook.utils.embedding import generate_embedding, generate_embeddings
 
@@ -32,7 +39,9 @@ EMBED_RETRY_CONFIG = {
     "stop_on": [
         ValueError,
         ConfigurationError,
-    ],  # Don't retry validation/config errors
+        NotFoundError,
+        InvalidInputError,
+    ],  # Don't retry validation/config/not-found errors
     "retry_log_level": "debug",
 }
 
@@ -382,8 +391,15 @@ async def embed_source_command(input_data: EmbedSourceInput) -> EmbedSourceOutpu
             for idx, (chunk, embedding) in enumerate(zip(chunks, embeddings))
         ]
 
+        # Insert in batches: a single INSERT of thousands of records (each with a
+        # multi-thousand-float vector) exceeds what the SurrealDB websocket
+        # connection returns cleanly, and the lost response surfaces as a bare
+        # KeyError on the request id.
         logger.debug(f"Inserting {len(records)} source_embedding records")
-        await repo_insert("source_embedding", records)
+        for start in range(0, len(records), EMBEDDING_INSERT_BATCH):
+            await repo_insert(
+                "source_embedding", records[start : start + EMBEDDING_INSERT_BATCH]
+            )
 
         return {"chunks_created": total_chunks}, f": {total_chunks} chunks"
 

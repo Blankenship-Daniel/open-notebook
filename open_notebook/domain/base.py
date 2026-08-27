@@ -24,6 +24,7 @@ from open_notebook.exceptions import (
     DatabaseOperationError,
     InvalidInputError,
     NotFoundError,
+    OpenNotebookError,
 )
 
 T = TypeVar("T", bound="ObjectModel")
@@ -57,9 +58,10 @@ class ObjectModel(BaseModel):
                     raise InvalidInputError(f"Invalid order_by field: '{parts[0]}'")
                 validated_clauses.append(parts[0].lower())
             elif len(parts) == 2:
-                if not allowed_field_pattern.match(
-                    parts[0].lower()
-                ) or parts[1].lower() not in allowed_directions:
+                if (
+                    not allowed_field_pattern.match(parts[0].lower())
+                    or parts[1].lower() not in allowed_directions
+                ):
                     raise InvalidInputError(
                         f"Invalid order_by clause: '{clause.strip()}'"
                     )
@@ -124,10 +126,19 @@ class ObjectModel(BaseModel):
                 return target_class(**result[0])
             else:
                 raise NotFoundError(f"{table_name} with id {id} not found")
+        except OpenNotebookError:
+            # NotFoundError / InvalidInputError already carry the right meaning
+            # (and are permanent for background jobs: both are in `stop_on`).
+            raise
         except Exception as e:
+            # A DB/transport failure is NOT "not found": keep it a database
+            # error so API callers get a 500 (not a misleading 404) and the
+            # command retry layer treats it as transient.
             logger.error(f"Error fetching object with id {id}: {str(e)}")
-            logger.exception(e)
-            raise NotFoundError(f"Object with id {id} not found - {str(e)}")
+            logger.opt(exception=e).debug("Object fetch failed")
+            raise DatabaseOperationError(
+                f"Failed to fetch object with id {id}: {str(e)}"
+            ) from e
 
     @classmethod
     def _get_class_by_table_name(cls, table_name: str) -> Optional[Type["ObjectModel"]]:

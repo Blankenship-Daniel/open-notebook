@@ -68,6 +68,12 @@ Firecrawl  →  Jina  →  Crawl4AI  →  simple (bs4)
 - Crawl4AI catches JavaScript-heavy pages the API services miss, using local Chromium — **when it's enabled**.
 - `simple` is the last resort — a plain HTTP request. It's fast and needs nothing, but **misses anything rendered by JavaScript**, so single-page apps and dynamic sites often come back empty or partial.
 
+> **Privacy note for corporate / intranet deployments.** In `auto` mode **every URL you add is sent to a third-party service first**: with a Firecrawl key it goes to Firecrawl, otherwise the full URL (host, path and query string) is sent to `https://r.jina.ai/` — even when no Jina key is configured. Only if those fail does the page get fetched locally. If your links point at internal systems, or you must not disclose what you are reading, set the URL engine to **`simple`** or **`crawl4ai`** in Settings → Content Processing.
+>
+> As a safety net, when a link resolves to a private or loopback address (`10.x`, `172.16-31.x`, `192.168.x`, `127.x`, …) Open Notebook automatically fetches it with `simple` instead of the `auto` chain, so intranet pages are never shipped to Jina/Firecrawl. This only applies while the engine is left on `auto`; an engine you picked explicitly is always honoured.
+>
+> Before any URL is fetched, Open Notebook also resolves it and follows its redirect chain itself (up to 5 hops), rejecting hostnames that don't resolve and any hop that lands on a link-local / cloud-metadata address; only the final vetted URL is handed to the extraction engine.
+
 **When to force a specific engine:**
 
 - **firecrawl** / **jina** — you have a key and want consistent, high-quality extraction without paying the local-rendering cost.

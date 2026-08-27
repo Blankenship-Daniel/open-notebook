@@ -31,6 +31,7 @@ from api.credentials_service import (
     get_provider_status,
     register_models,
     require_encryption_key,
+    validate_credentials_path,
     validate_url,
 )
 from api.credentials_service import (
@@ -104,7 +105,9 @@ async def get_env_status():
         raise
     except Exception as e:
         logger.error(f"Error checking env status: {e}")
-        raise HTTPException(status_code=500, detail="Failed to check environment status")
+        raise HTTPException(
+            status_code=500, detail="Failed to check environment status"
+        )
 
 
 # =============================================================================
@@ -155,7 +158,9 @@ async def list_credentials_by_provider(provider: str):
         raise
     except Exception as e:
         logger.error(f"Error listing credentials for {provider}: {e}")
-        raise HTTPException(status_code=500, detail="Failed to list credentials for provider")
+        raise HTTPException(
+            status_code=500, detail="Failed to list credentials for provider"
+        )
 
 
 @router.post("", response_model=CredentialResponse, status_code=201)
@@ -168,8 +173,12 @@ async def create_credential(request: CreateCredentialRequest):
 
     # Validate all URL fields
     for url_field in [
-        request.base_url, request.endpoint, request.endpoint_llm,
-        request.endpoint_embedding, request.endpoint_stt, request.endpoint_tts,
+        request.base_url,
+        request.endpoint,
+        request.endpoint_llm,
+        request.endpoint_embedding,
+        request.endpoint_stt,
+        request.endpoint_tts,
     ]:
         if url_field:
             try:
@@ -192,7 +201,7 @@ async def create_credential(request: CreateCredentialRequest):
             endpoint_tts=request.endpoint_tts,
             project=request.project,
             location=request.location,
-            credentials_path=request.credentials_path,
+            credentials_path=validate_credentials_path(request.credentials_path),
             num_ctx=request.num_ctx,
         )
         await cred.save()
@@ -233,8 +242,12 @@ async def update_credential(credential_id: str, request: UpdateCredentialRequest
 
     # Validate all URL fields being updated
     for url_field in [
-        request.base_url, request.endpoint, request.endpoint_llm,
-        request.endpoint_embedding, request.endpoint_stt, request.endpoint_tts,
+        request.base_url,
+        request.endpoint,
+        request.endpoint_llm,
+        request.endpoint_embedding,
+        request.endpoint_stt,
+        request.endpoint_tts,
     ]:
         if url_field:
             try:
@@ -277,7 +290,7 @@ async def update_credential(credential_id: str, request: UpdateCredentialRequest
         if "location" in sent:
             cred.location = request.location or None
         if "credentials_path" in sent:
-            cred.credentials_path = request.credentials_path or None
+            cred.credentials_path = validate_credentials_path(request.credentials_path)
         if "num_ctx" in sent:
             # 0/null/falsy clears the override and falls back to esperanto's default
             cred.num_ctx = request.num_ctx or None
@@ -480,8 +493,12 @@ async def migrate_from_provider_config():
     except OpenNotebookError:
         raise
     except Exception as e:
-        logger.error(f"ProviderConfig migration FAILED: {type(e).__name__}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Migration from provider config failed")
+        logger.error(
+            f"ProviderConfig migration FAILED: {type(e).__name__}: {e}", exc_info=True
+        )
+        raise HTTPException(
+            status_code=500, detail="Migration from provider config failed"
+        )
 
 
 @router.post("/migrate-from-env")
@@ -497,4 +514,6 @@ async def migrate_from_env():
         raise
     except Exception as e:
         logger.error(f"Env migration FAILED: {type(e).__name__}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Migration from environment variables failed")
+        raise HTTPException(
+            status_code=500, detail="Migration from environment variables failed"
+        )

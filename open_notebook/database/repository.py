@@ -1,12 +1,27 @@
+import asyncio
 import os
 import re
+import threading
+import weakref
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, TypeVar, Union
+from typing import (
+    Any,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Tuple,
+    TypeVar,
+    Union,
+)
 
 from loguru import logger
 from surrealdb import AsyncSurreal, RecordID  # type: ignore
 from surrealdb.data.types.table import Table  # type: ignore
+from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from open_notebook.utils.proxy import ensure_internal_no_proxy
 
@@ -46,7 +61,12 @@ def get_database_url() -> str:
     # Fallback to old format - WebSocket URL format
     address = os.getenv("SURREAL_ADDRESS", "localhost")
     port = os.getenv("SURREAL_PORT", "8000")
-    return f"ws://{address}/rpc:{port}"
+    return f"ws://{address}:{port}/rpc"
+
+
+def get_database_user() -> str:
+    """Get the SurrealDB username (defaults to ``root`` like the password)."""
+    return _get_env_or_default("SURREAL_USER", "root")
 
 
 def get_database_password() -> str:
@@ -82,20 +102,141 @@ def ensure_record_id(value: Union[str, RecordID]) -> RecordID:
     return RecordID.parse(value)
 
 
-@asynccontextmanager
-async def db_connection():
+# ---------------------------------------------------------------------------
+# Shared connection
+#
+# One signed-in AsyncSurreal websocket per running event loop, created lazily
+# on first use and reused by every repo_* call on that loop (previously each
+# call opened a socket, signed in, selected the namespace and closed it again).
+# The API serves all requests from one loop, so it shares one connection; the
+# worker's loop gets its own; `asyncio.run()` helpers get a throwaway one.
+#
+# Connection-level failures (socket closed, server restarted) drop the cached
+# connection and the operation is retried once on a fresh one.
+# ---------------------------------------------------------------------------
+
+# Exceptions that mean "the socket is gone", as opposed to a query error.
+CONNECTION_ERRORS: Tuple[type[BaseException], ...] = (
+    ConnectionClosed,
+    WebSocketException,
+    ConnectionError,
+    OSError,
+    asyncio.IncompleteReadError,
+)
+
+_connections: Dict[int, Tuple["weakref.ref[asyncio.AbstractEventLoop]", Any]] = {}
+_loop_locks: Dict[int, asyncio.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _loop_key() -> Tuple[int, asyncio.AbstractEventLoop]:
+    loop = asyncio.get_running_loop()
+    return id(loop), loop
+
+
+def _lock_for(loop_id: int) -> asyncio.Lock:
+    # asyncio.Lock binds to the loop it is first used on, so keep one per loop.
+    with _locks_guard:
+        lock = _loop_locks.get(loop_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _loop_locks[loop_id] = lock
+        return lock
+
+
+async def _open_connection() -> Any:
     db = AsyncSurreal(get_database_url())
     await db.signin(
         {
-            "username": os.environ.get("SURREAL_USER"),
+            "username": get_database_user(),
             "password": get_database_password(),
         }
     )
     await db.use(get_database_namespace(), get_database_name())
+    return db
+
+
+async def _get_connection() -> Any:
+    """Return the shared connection for the running loop, creating it if needed."""
+    loop_id, loop = _loop_key()
+    async with _lock_for(loop_id):
+        entry = _connections.get(loop_id)
+        if entry is not None:
+            loop_ref, db = entry
+            if loop_ref() is loop:
+                return db
+            # id() was recycled by a new loop after the old one was collected;
+            # its socket is unusable here, so discard the stale entry.
+            _connections.pop(loop_id, None)
+        db = await _open_connection()
+        _connections[loop_id] = (weakref.ref(loop), db)
+        return db
+
+
+async def _drop_connection() -> None:
+    """Forget the running loop's connection (closing it best-effort)."""
+    loop_id, _ = _loop_key()
+    entry = _connections.pop(loop_id, None)
+    if entry is None:
+        return
+    _, db = entry
+    try:
+        await db.close()
+    except Exception as e:  # pragma: no cover - close() already swallows most
+        logger.debug(f"Ignoring error while closing stale DB connection: {e}")
+
+
+async def close_connections() -> None:
+    """Close the running loop's shared connection (call from lifespan shutdown)."""
+    await _drop_connection()
+
+
+def _reset_connection_cache() -> None:
+    """Forget every cached connection without closing it. Test helper."""
+    _connections.clear()
+    with _locks_guard:
+        _loop_locks.clear()
+
+
+R = TypeVar("R")
+
+
+async def _with_connection(operation: Callable[[Any], Awaitable[R]]) -> R:
+    """Run ``operation(db)`` on the shared connection, reconnecting once.
+
+    A connection-level error discards the cached connection and retries the
+    operation exactly once on a fresh one. Query errors propagate unchanged.
+    """
+    db = await _get_connection()
+    try:
+        return await operation(db)
+    except CONNECTION_ERRORS as e:
+        logger.warning(f"Database connection lost ({e!r}); reconnecting")
+        await _drop_connection()
+    db = await _get_connection()
+    return await operation(db)
+
+
+@asynccontextmanager
+async def db_connection() -> AsyncIterator[Any]:
+    """Yield the shared connection for the running loop.
+
+    Kept as a context manager so callers (migrations, health checks) are
+    unchanged. A connection-level error inside the block drops the cached
+    connection so the next caller reconnects; the block itself is not retried.
+    """
+    db = await _get_connection()
     try:
         yield db
-    finally:
-        await db.close()
+    except CONNECTION_ERRORS:
+        await _drop_connection()
+        raise
+
+
+def _log_db_error(e: Exception) -> None:
+    """Log a DB failure at ERROR with the traceback only at DEBUG."""
+    logger.error(str(e))
+    logger.opt(exception=e).debug("Database operation failed")
 
 
 async def repo_query(
@@ -103,19 +244,21 @@ async def repo_query(
 ) -> List[Dict[str, Any]]:
     """Execute a SurrealQL query and return the results"""
 
-    async with db_connection() as connection:
-        try:
-            result = parse_record_ids(await connection.query(query_str, vars))
-            if isinstance(result, str):
-                raise RuntimeError(result)
-            return result
-        except RuntimeError as e:
-            # RuntimeError is raised for retriable transaction conflicts - log at debug to avoid noise
-            logger.debug(str(e))
-            raise
-        except Exception as e:
-            logger.exception(e)
-            raise
+    async def _run(connection: Any) -> Any:
+        return await connection.query(query_str, vars)
+
+    try:
+        result = parse_record_ids(await _with_connection(_run))
+        if isinstance(result, str):
+            raise RuntimeError(result)
+        return result
+    except RuntimeError as e:
+        # RuntimeError is raised for retriable transaction conflicts - log at debug to avoid noise
+        logger.debug(str(e))
+        raise
+    except Exception as e:
+        _log_db_error(e)
+        raise
 
 
 async def repo_create(table: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -125,17 +268,18 @@ async def repo_create(table: str, data: Dict[str, Any]) -> Dict[str, Any]:
     data["created"] = datetime.now(timezone.utc)
     data["updated"] = datetime.now(timezone.utc)
     try:
-        async with db_connection() as connection:
-            result = parse_record_ids(await connection.insert(table, data))
-            # SurrealDB may return a string error message instead of the expected record
-            if isinstance(result, str):
-                raise RuntimeError(result)
-            return result
+        result = parse_record_ids(
+            await _with_connection(lambda connection: connection.insert(table, data))
+        )
+        # SurrealDB may return a string error message instead of the expected record
+        if isinstance(result, str):
+            raise RuntimeError(result)
+        return result
     except RuntimeError as e:
         logger.error(str(e))
         raise
     except Exception as e:
-        logger.exception(e)
+        _log_db_error(e)
         raise RuntimeError("Failed to create record")
 
 
@@ -209,10 +353,10 @@ async def repo_delete(record_id: Union[str, RecordID]):
     """Delete a record by record id"""
 
     try:
-        async with db_connection() as connection:
-            return await connection.delete(ensure_record_id(record_id))
+        rid = ensure_record_id(record_id)
+        return await _with_connection(lambda connection: connection.delete(rid))
     except Exception as e:
-        logger.exception(e)
+        _log_db_error(e)
         raise RuntimeError(f"Failed to delete record: {str(e)}")
 
 
@@ -221,12 +365,13 @@ async def repo_insert(
 ) -> List[Dict[str, Any]]:
     """Create a new record in the specified table"""
     try:
-        async with db_connection() as connection:
-            result = parse_record_ids(await connection.insert(table, data))
-            # SurrealDB may return a string error message instead of the expected records
-            if isinstance(result, str):
-                raise RuntimeError(result)
-            return result
+        result = parse_record_ids(
+            await _with_connection(lambda connection: connection.insert(table, data))
+        )
+        # SurrealDB may return a string error message instead of the expected records
+        if isinstance(result, str):
+            raise RuntimeError(result)
+        return result
     except RuntimeError as e:
         if ignore_duplicates and "already contains" in str(e):
             return []
@@ -240,5 +385,5 @@ async def repo_insert(
     except Exception as e:
         if ignore_duplicates and "already contains" in str(e):
             return []
-        logger.exception(e)
+        _log_db_error(e)
         raise RuntimeError("Failed to create record")
