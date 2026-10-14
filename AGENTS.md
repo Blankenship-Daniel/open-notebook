@@ -19,7 +19,8 @@ Or all at once: `make start-all` (status: `make status`, stop: `make stop-all`).
 
 ## Commands
 
-- Tests: `uv run pytest tests/`
+- Tests: `uv run pytest tests/` · one test: `uv run pytest tests/test_chunking.py::test_name -x`
+  - The suite is offline and hermetic (`tests/conftest.py`): no `.env` is loaded (including a parent dir's), `OPEN_NOTEBOOK_PASSWORD` is forced empty, DNS resolves every hostname to a fixed public IP, and the ingestion resolver's HTTP client fails fast. Set env with `monkeypatch.setenv`; for specific DNS/redirect behaviour patch `open_notebook.utils.url_validation.socket.getaddrinfo` or pass an `httpx.MockTransport`.
 - Python lint/typecheck: `ruff check . --fix` · `uv run python -m mypy .`
 - Frontend (inside `frontend/`): `npm run lint` · `npm run test` · `npm run build`
 - Docker release: `make docker-release` (see `.github/RELEASE_PROCESS.md`)

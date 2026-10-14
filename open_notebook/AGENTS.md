@@ -56,6 +56,7 @@ Normative rules for working on the Python backend. Architecture and design ratio
 
 - Retry config uses a blocklist: `stop_on: [ValueError]` — raise `ValueError` for permanent failures (no retry, job marked `failed`); any other exception auto-retries.
 - Submission is fire-and-forget via `submit_command()`; commands must be idempotent-ish under retry.
+- On worker start (never in the API process), `commands/requeue.py` resets commands stranded in `status='running'` by a killed worker back to `new`. Disable with `OPEN_NOTEBOOK_WORKER_REQUEUE_STRANDED=false` when running more than one worker.
 - Podcast generation uses `max_attempts: 1` on purpose (prevents duplicate episodes); retry is the explicit `POST /podcasts/episodes/{id}/retry` endpoint.
 
 ## Prompts (`prompts/`)
@@ -75,6 +76,7 @@ Normative rules for working on the Python backend. Architecture and design ratio
 | `OPEN_NOTEBOOK_MAX_UPLOAD_SIZE_MB` | Upload cap (default 100) |
 | `LANGGRAPH_CHECKPOINT_FILE` | Chat history SQLite path |
 | `CORS_ORIGINS` | Restrict before production |
+| `OPEN_NOTEBOOK_WORKER_REQUEUE_STRANDED` | `false` disables requeue of stranded jobs on worker start (multi-worker setups) |
 
 ## Deep dives
 
