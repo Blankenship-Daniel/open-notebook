@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
-import { InfoIcon, Play, RefreshCcw, Trash2 } from 'lucide-react'
+import { InfoIcon, Play, RefreshCcw } from 'lucide-react'
 
 import apiClient from '@/lib/api/client'
 import { resolvePodcastAssetUrl } from '@/lib/api/podcasts'
@@ -35,6 +35,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import type { TFunction } from 'i18next'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface EpisodeCardProps {
   episode: PodcastEpisode
@@ -93,7 +94,7 @@ function StatusBadge({ status }: { status?: EpisodeStatus | null }) {
   return (
     <Badge
       variant="outline"
-      className={cn('uppercase tracking-wide text-xs', meta.className)}
+      className={cn('text-xs', meta.className)}
     >
       {meta.label}
     </Badge>
@@ -407,7 +408,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
                                 <div className="flex items-center justify-between gap-2">
                                   <p className="font-semibold text-foreground">{segment.name ?? `${t('podcasts.segment')} ${index + 1}`}</p>
                                   {segment.size ? (
-                                    <Badge variant="outline" className="text-[10px] uppercase tracking-wide">{segment.size}</Badge>
+                                    <Badge variant="outline" className="text-xs">{segment.size}</Badge>
                                   ) : null}
                                 </div>
                                 <p className="text-muted-foreground whitespace-pre-wrap">{segment.description ?? t('podcasts.noDescription')}</p>
@@ -452,7 +453,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="ghost" size="sm" className="text-destructive">
-                  <Trash2 className="mr-2 h-4 w-4" />
+                  <LatticeIcon name="bin" className="mr-2 h-4 w-4" />
                   {t('podcasts.delete')}
                 </Button>
               </AlertDialogTrigger>

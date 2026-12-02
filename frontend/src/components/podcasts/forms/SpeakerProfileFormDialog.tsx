@@ -5,7 +5,7 @@ import { Controller, useFieldArray, useForm } from 'react-hook-form'
 import type { FieldErrorsImpl } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 
 import { SpeakerProfile } from '@/lib/types/podcasts'
 import {
@@ -28,6 +28,7 @@ import { ModelSelector } from '@/components/common/ModelSelector'
 
 import type { TFunction } from 'i18next'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 const speakerConfigSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('common.nameRequired') || 'Name is required'),
@@ -187,7 +188,7 @@ export function SpeakerProfileFormDialog({
 
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="text-sm font-semibold text-muted-foreground">
                 {t('podcasts.voiceModel')}
               </h3>
               <Separator className="mt-2" />
@@ -217,7 +218,7 @@ export function SpeakerProfileFormDialog({
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                <h3 className="text-sm font-semibold text-muted-foreground">
                   {t('podcasts.speakers')}
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -250,7 +251,7 @@ export function SpeakerProfileFormDialog({
                     disabled={fields.length <= 1}
                     className="text-destructive"
                   >
-                    <Trash2 className="mr-2 h-4 w-4" /> {t('common.remove')}
+                    <LatticeIcon name="bin" className="mr-2 h-4 w-4" /> {t('common.remove')}
                   </Button>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">

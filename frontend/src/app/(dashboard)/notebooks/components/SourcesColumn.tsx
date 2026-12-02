@@ -160,7 +160,7 @@ export function SourcesColumn({
         <Card className="h-full flex flex-col flex-1 overflow-hidden">
           <CardHeader className="pb-3 flex-shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.13em] text-muted-foreground">
+              <CardTitle className="flex items-center gap-2 font-display text-lg font-medium text-foreground">
                 <span aria-hidden className="h-3.5 w-[3px] rounded-full bg-sage" />
                 {t('navigation.sources')}
               </CardTitle>

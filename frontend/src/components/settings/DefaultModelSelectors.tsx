@@ -109,10 +109,10 @@ function DefaultModelSelect({
         )}
       </div>
       {emptyOptionalHint && (
-        <p className="text-[10px] text-muted-foreground leading-tight italic">{emptyOptionalHint}</p>
+        <p className="text-xs text-muted-foreground leading-tight italic">{emptyOptionalHint}</p>
       )}
       {showDescription && (
-        <p className="text-[10px] text-muted-foreground leading-tight">{config.description}</p>
+        <p className="text-xs text-muted-foreground leading-tight">{config.description}</p>
       )}
     </div>
   )

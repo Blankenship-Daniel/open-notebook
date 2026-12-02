@@ -33,7 +33,7 @@ export function SetupBanner() {
   if (!encryptionReady) {
     return (
       <div className="px-4 pt-3">
-        <Alert className="border-destructive/30 bg-destructive-tint">
+        <Alert variant="destructive">
           <ShieldAlert className="h-4 w-4 text-destructive" />
           <AlertTitle className="text-destructive">
             {t('setupBanner.encryptionRequired')}
@@ -57,7 +57,7 @@ export function SetupBanner() {
 
   return (
     <div className="px-4 pt-3">
-      <Alert className="border-warn/30 bg-warn-tint">
+      <Alert variant="destructive">
         <AlertTriangle className="h-4 w-4 text-warn" />
         <AlertTitle className="text-warn">
           {t('setupBanner.migrationAvailable')}

@@ -4,13 +4,15 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const alertVariants = cva(
-  "relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground",
+  // Harmonics' status line (page.css › .status): what is loading, saved or went wrong, in words,
+  // with no box round it. Destructive is the alert crimson, kept for what asks for a decision.
+  "relative w-full py-1 [&>svg~*]:pl-7 [&>svg]:absolute [&>svg]:left-0 [&>svg]:top-[0.4rem] [&>svg]:text-(--color-ink-soft)",
   {
     variants: {
       variant: {
-        default: "bg-background text-foreground",
+        default: "text-foreground",
         destructive:
-          "border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive",
+          "text-(--color-alert) [&>svg]:text-(--color-alert) [&_[data-slot=alert-description]]:text-(--color-alert)",
       },
     },
     defaultVariants: {
@@ -50,7 +52,8 @@ const AlertDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm [&_p]:leading-relaxed", className)}
+    data-slot="alert-description"
+    className={cn("text-sm text-(--color-ink-soft) [&_p]:leading-relaxed", className)}
     {...props}
   />
 ))

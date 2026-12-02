@@ -468,7 +468,6 @@ export const deDE = {
   },
   searchPage: {
     askAndSearch: "Fragen und Suchen",
-    chooseAMode: "Modus wählen",
     askBeta: "Fragen (Beta)",
     search: "Suchen",
     askYourKb: "Wissensbasis fragen (Beta)",
@@ -567,7 +566,6 @@ export const deDE = {
     noProfilesFound: "Keine Episodenprofile gefunden. Erstelle ein Episodenprofil, bevor du einen Podcast erzeugst.",
     listTitle: "Podcasts",
     listDesc: "Behalte erzeugte Episoden im Blick und verwalte wiederverwendbare Profile.",
-    chooseAView: "Ansicht auswählen",
     episodesTab: "Episoden",
     templatesTab: "Profile",
     overviewTitle: "Episodenübersicht",
@@ -835,7 +833,6 @@ export const deDE = {
   transformations: {
     title: "Transformationen",
     desc: "Transformationen sind Prompts, mit denen das LLM eine Quelle verarbeitet und Erkenntnisse, Zusammenfassungen usw. extrahiert.",
-    workspace: "Arbeitsbereich auswählen",
     playground: "Spielwiese",
     defaultPrompt: "Standard-Prompt für Transformationen",
     defaultPromptDesc: "Dieser Text wird zu allen deinen Transformations-Prompts hinzugefügt",

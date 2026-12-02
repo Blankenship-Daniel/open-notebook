@@ -4,17 +4,7 @@ import { useState } from 'react'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import {
-  Key,
-  AlertTriangle,
-  Edit,
-  Trash2,
-  Plug,
-  Loader2,
-  Check,
-  X,
-  Bot,
-} from 'lucide-react'
+import { Key, AlertTriangle, Plug, Loader2, Check, X, Bot } from 'lucide-react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { useDeleteModel, useTestModel } from '@/lib/hooks/use-models'
 import { useCredential, useTestCredential } from '@/lib/hooks/use-credentials'
@@ -31,6 +21,7 @@ import { ModelTestResultDialog } from './ModelTestResultDialog'
 import { CredentialFormDialog } from './CredentialFormDialog'
 import { DeleteCredentialDialog } from './DeleteCredentialDialog'
 import { DiscoverModelsDialog } from './DiscoverModelsDialog'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface CredentialItemProps {
   credential: Credential
@@ -87,7 +78,7 @@ export function CredentialItem({
                 <Badge
                   key={mod}
                   variant="secondary"
-                  className={`text-[10px] gap-0.5 px-1 py-0 ${activeTypes.has(mod) ? getTypeColor(mod) : TYPE_COLOR_INACTIVE}`}
+                  className={`text-xs gap-0.5 px-1 py-0 ${activeTypes.has(mod) ? getTypeColor(mod) : TYPE_COLOR_INACTIVE}`}
                 >
                   {getTypeIcon(mod)}
                   <span className="hidden sm:inline">{getTypeLabel(mod)}</span>
@@ -95,7 +86,7 @@ export function CredentialItem({
               ))}
             </div>
             {credential.has_api_key && (
-              <Badge variant="outline" className="text-[10px]">
+              <Badge variant="outline" className="text-xs">
                 <Key className="h-2.5 w-2.5 mr-0.5" />
                 Key
               </Badge>
@@ -126,7 +117,7 @@ export function CredentialItem({
               <span className="hidden sm:inline text-xs">Models</span>
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} disabled={!!credential.decryption_error} title={t('common.edit')}>
-              <Edit className="h-4 w-4" />
+              <LatticeIcon name="name" className="h-4 w-4" />
             </Button>
             <Button
               variant="ghost" size="sm"
@@ -134,14 +125,14 @@ export function CredentialItem({
               className="text-destructive hover:text-destructive hover:bg-destructive/10"
               title={t('common.delete')}
             >
-              <Trash2 className="h-4 w-4" />
+              <LatticeIcon name="bin" className="h-4 w-4" />
             </Button>
           </div>
         </div>
 
         {/* Decryption error warning */}
         {credential.decryption_error && (
-          <Alert className="border-warn/30 bg-warn-tint">
+          <Alert variant="destructive">
             <AlertTriangle className="h-4 w-4 text-warn" />
             <AlertTitle className="text-warn">{t('apiKeys.decryptionError')}</AlertTitle>
             <AlertDescription className="text-warn text-sm">
@@ -159,7 +150,7 @@ export function CredentialItem({
                 <div key={type} className="flex items-start gap-1.5">
                   <Badge
                     variant="outline"
-                    className={`text-[10px] gap-0.5 px-1 py-0 shrink-0 mt-0.5 ${getTypeColor(type)}`}
+                    className={`text-xs gap-0.5 px-1 py-0 shrink-0 mt-0.5 ${getTypeColor(type)}`}
                   >
                     {getTypeIcon(type)}
                     {getTypeLabel(type)}
@@ -171,7 +162,7 @@ export function CredentialItem({
                         <Badge
                           key={model.id}
                           variant={defaultSlot ? 'default' : 'secondary'}
-                          className="font-mono text-[11px] gap-1 pr-0.5 group/model"
+                          className="tabular-nums text-xs gap-1 pr-0.5 group/model"
                         >
                           {model.name}
                           {defaultSlot && <span className="ml-0.5 opacity-75">({defaultSlot})</span>}

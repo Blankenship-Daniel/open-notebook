@@ -86,7 +86,7 @@ export function StreamingResponse({
                     <div className="space-y-2">
                       {strategy.searches.map((search, i) => (
                         <div key={i} className="flex items-start gap-2">
-                          <Badge variant="outline" className="mt-0.5 font-mono text-[11px]">{i + 1}</Badge>
+                          <Badge variant="outline" className="mt-0.5 tabular-nums text-xs">{i + 1}</Badge>
                           <div className="flex-1">
                             <p className="text-sm font-medium">{search.term}</p>
                             <p className="text-xs text-muted-foreground">{search.instructions}</p>

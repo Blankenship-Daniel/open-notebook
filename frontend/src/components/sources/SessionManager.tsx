@@ -6,15 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
-import {
-  MessageSquare,
-  Plus,
-  Trash2,
-  Edit2,
-  Check,
-  X,
-  Clock
-} from 'lucide-react'
+import { MessageSquare, Plus, Check, X, Clock } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -30,6 +22,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { BaseChatSession } from '@/lib/types/api'
 import { useModels } from '@/lib/hooks/use-models'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface SessionManagerProps {
   sessions: BaseChatSession[]
@@ -210,7 +203,7 @@ export function SessionManager({
                               className="h-6 w-6 p-0"
                               onClick={() => handleStartEdit(session)}
                             >
-                              <Edit2 className="h-3 w-3" />
+                              <LatticeIcon name="name" className="size-3 [--lattice-icon-size:0.75rem]" />
                             </Button>
                             <Button
                               size="sm"
@@ -218,7 +211,7 @@ export function SessionManager({
                               className="h-6 w-6 p-0"
                               onClick={() => setDeleteConfirmId(session.id)}
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <LatticeIcon name="bin" className="h-3 w-3" />
                             </Button>
                           </div>
                         </div>

@@ -69,7 +69,7 @@ export function ContentSelectionPanel({
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          <h3 className="text-sm font-semibold text-muted-foreground">
             {t('podcasts.content')}
           </h3>
           <p className="text-xs text-muted-foreground">
@@ -166,7 +166,7 @@ export function ContentSelectionPanel({
                       <div className="space-y-4 px-4 pb-4">
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
-                            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            <h4 className="text-xs font-semibold text-muted-foreground">
                               {t('podcasts.sources')}
                             </h4>
                             {fetchingNotebookIds.has(notebook.id) && (
@@ -249,7 +249,7 @@ export function ContentSelectionPanel({
                         <Separator />
 
                         <div className="space-y-2">
-                          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <h4 className="text-xs font-semibold text-muted-foreground">
                             {t('podcasts.notes')}
                           </h4>
                           {notes.length === 0 ? (

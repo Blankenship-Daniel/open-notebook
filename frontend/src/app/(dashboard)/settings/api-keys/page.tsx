@@ -100,7 +100,7 @@ export default function ApiKeysPage() {
 
           {/* Encryption warning */}
           {!encryptionReady && (
-            <Alert className="border-destructive/30 bg-destructive-tint">
+            <Alert variant="destructive">
               <ShieldAlert className="h-4 w-4 text-destructive" />
               <AlertTitle className="text-destructive">{t('apiKeys.encryptionRequired')}</AlertTitle>
               <AlertDescription className="text-destructive">

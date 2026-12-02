@@ -6,7 +6,7 @@
 
 import { notFound } from "next/navigation"
 import { useState } from "react"
-import { Moon, Plus, Sun, Trash2, Search, Sparkles } from "lucide-react"
+import { Moon, Plus, Sun, Search, Sparkles } from "lucide-react"
 
 import { useTheme } from "@/lib/stores/theme-store"
 
@@ -62,6 +62,7 @@ import { Separator } from "@/components/ui/separator"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Progress } from "@/components/ui/progress"
 import { Checkbox } from "@/components/ui/checkbox"
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 const HUES = [
   ["fern", "acts — THE action green"],
@@ -238,7 +239,7 @@ function Sheet() {
         {CITE_CLASSES.map((c, i) => (
           <span
             key={c}
-            className="inline-flex items-center gap-1.5 rounded-sm border bg-popover px-1.5 py-0.5 font-mono text-[10.5px]"
+            className="inline-flex items-center gap-1.5 rounded-sm border bg-popover px-1.5 py-0.5 font-mono text-xs"
           >
             <span
               className="size-1.5 rounded-full"
@@ -247,7 +248,7 @@ function Sheet() {
             {i + 1} · {c}
           </span>
         ))}
-        <span className="inline-flex items-center gap-1.5 rounded-sm border border-dashed bg-transparent px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 rounded-sm border border-dashed bg-transparent px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
           ◦ synthesis
         </span>
       </div>
@@ -306,7 +307,7 @@ function Sheet() {
         <Button variant="ghost">Ghost</Button>
         <Button variant="link">Link</Button>
         <Button variant="destructive">
-          <Trash2 /> Delete
+          <LatticeIcon name="bin" /> Delete
         </Button>
         <Button disabled>Disabled</Button>
         <Button size="sm">Small</Button>
@@ -471,7 +472,7 @@ function Sheet() {
           </AlertDescription>
         </Alert>
         <Alert variant="destructive">
-          <Trash2 className="size-4" />
+          <LatticeIcon name="bin" className="size-4" />
           <AlertTitle>Processing failed</AlertTitle>
           <AlertDescription>
             Red only ever means destructive or broken.

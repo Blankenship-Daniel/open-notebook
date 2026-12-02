@@ -50,14 +50,14 @@ export function SystemInfo() {
           {/* Current Version */}
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">{t('advanced.currentVersion')}</span>
-            <Badge variant="outline" className="font-mono text-[11px]">{config?.version || t('advanced.unknown')}</Badge>
+            <Badge variant="outline" className="tabular-nums text-xs">{config?.version || t('advanced.unknown')}</Badge>
           </div>
 
           {/* Latest Version */}
           {config?.latestVersion && (
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">{t('advanced.latestVersion')}</span>
-              <Badge variant="outline" className="font-mono text-[11px]">{config.latestVersion}</Badge>
+              <Badge variant="outline" className="tabular-nums text-xs">{config.latestVersion}</Badge>
             </div>
           )}
 

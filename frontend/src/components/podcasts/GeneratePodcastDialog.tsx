@@ -530,7 +530,7 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
 
           <div className="space-y-6">
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="text-sm font-semibold text-muted-foreground">
                 {t('podcasts.episodeSettings')}
               </h3>
               {episodeProfilesQuery.isLoading ? (

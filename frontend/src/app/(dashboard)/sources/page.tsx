@@ -8,7 +8,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { AppShell } from '@/components/layout/AppShell'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
-import { FileText, Trash2, ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react'
+import { FileText, ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { getApiErrorKey } from '@/lib/utils/error-handler'
 import { AddSourceDialog } from '@/components/sources/AddSourceDialog'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 export default function SourcesPage() {
   const { t, language } = useTranslation()
@@ -397,7 +398,7 @@ export default function SourcesPage() {
                         aria-hidden
                         className={cn('h-2 w-2 shrink-0 rounded-full', getSourceTypeDotClass(source))}
                       />
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="text-xs font-semiboldr text-muted-foreground">
                         {getSourceType(source)}
                       </span>
                     </div>
@@ -448,7 +449,7 @@ export default function SourcesPage() {
                       onClick={(e) => handleDeleteClick(e, source)}
                       className="text-destructive hover:text-destructive"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <LatticeIcon name="bin" className="h-4 w-4" />
                     </Button>
                   </td>
                 </tr>

@@ -44,29 +44,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Link as LinkIcon,
-  Upload,
-  AlignLeft,
-  ExternalLink,
-  Download,
-  Copy,
-  CheckCircle,
-  MoreVertical,
-  Trash2,
-  Sparkles,
-  Plus,
-  Lightbulb,
-  Database,
-  AlertCircle,
-  MessageSquare,
-} from 'lucide-react'
+import { Link as LinkIcon, Upload, AlignLeft, ExternalLink, Download, Copy, CheckCircle, MoreVertical, Sparkles, Plus, Lightbulb, Database, AlertCircle, MessageSquare } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
 import { toast } from 'sonner'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { SourceInsightDialog } from '@/components/sources/SourceInsightDialog'
 import { NotebookAssociations } from '@/components/sources/NotebookAssociations'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 // Strict YouTube URL -> video id. The id is interpolated into the embed URL,
 // so it is parsed with `new URL`, the host is allow-listed and the id must
@@ -507,7 +492,7 @@ function SourceDetailContentInner({
                   className="text-destructive"
                   onClick={handleDelete}
                 >
-                  <Trash2 className="mr-2 h-4 w-4" />
+                  <LatticeIcon name="bin" className="mr-2 h-4 w-4" />
                   {t('sources.deleteSource')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -583,10 +568,10 @@ function SourceDetailContentInner({
           <TabsContent value="insights" className="mt-5">
             <section>
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-[15.5px] font-medium">
+                <h3 className="flex items-center gap-2 text-base font-medium">
                   <Lightbulb className="h-4 w-4 text-teal" />
                   {t('common.insights')}
-                  <span className="font-mono text-xs text-muted-foreground">{insights.length}</span>
+                  <span className="tabular-nums text-xs text-muted-foreground">{insights.length}</span>
                 </h3>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -657,7 +642,7 @@ function SourceDetailContentInner({
                     <div key={insight.id} className="py-4">
                       <div className="flex items-center gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-teal" aria-hidden="true" />
-                        <span className="text-xs font-medium uppercase tracking-wide text-teal">
+                        <span className="text-xs font-medium text-teal">
                           {insight.insight_type}
                         </span>
                       </div>
@@ -674,7 +659,7 @@ function SourceDetailContentInner({
                           onClick={() => setInsightToDelete(insight.id)}
                           className="text-destructive hover:text-destructive"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <LatticeIcon name="bin" className="h-4 w-4" />
                         </Button>
                       </div>
                     </div>
@@ -686,7 +671,7 @@ function SourceDetailContentInner({
 
           <TabsContent value="details" className="mt-5">
             <section className="space-y-5">
-              <h3 className="text-[15.5px] font-medium">{t('sources.details')}</h3>
+              <h3 className="text-base font-medium">{t('sources.details')}</h3>
               <div className="space-y-5">
                 {/* Embedding Alert */}
                 {!source.embedded && (

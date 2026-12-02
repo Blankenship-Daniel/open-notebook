@@ -44,7 +44,7 @@ function SummaryBadge({ label, value }: { label: string; value: number }) {
   return (
     <Badge variant="outline" className="font-medium">
       <span className="text-muted-foreground mr-1.5">{label}</span>
-      <span className="font-mono text-foreground">{value}</span>
+      <span className="tabular-nums text-foreground">{value}</span>
     </Badge>
   )
 }

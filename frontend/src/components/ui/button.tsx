@@ -20,10 +20,11 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
-        icon: "size-9",
+        // Harmonics keys are a finger's target tall (--tree-target-size, 44px) and round as a pill
+        default: "h-(--tree-target-size) rounded-full px-5 has-[>svg]:px-4",
+        sm: "h-9 rounded-full gap-1.5 px-3.5 has-[>svg]:px-3",
+        lg: "h-12 rounded-full px-7 has-[>svg]:px-5",
+        icon: "size-(--tree-target-size) rounded-full",
       },
     },
     defaultVariants: {

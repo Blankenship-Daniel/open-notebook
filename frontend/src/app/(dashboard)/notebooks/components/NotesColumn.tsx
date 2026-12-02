@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Plus, StickyNote, Bot, User, MoreVertical, Trash2, ListChecks, ChevronDown, Download } from 'lucide-react'
+import { Plus, StickyNote, Bot, User, MoreVertical, ListChecks, ChevronDown, Download } from 'lucide-react'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Badge } from '@/components/ui/badge'
@@ -26,6 +26,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { CollapsibleColumn, createCollapseButton } from '@/components/notebooks/CollapsibleColumn'
 import { useNotebookColumnsStore } from '@/lib/stores/notebook-columns-store'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface NotesColumnProps {
   notes?: NoteResponse[]
@@ -90,7 +91,7 @@ export function NotesColumn({
         <Card className="h-full flex flex-col flex-1 overflow-hidden">
           <CardHeader className="pb-3 flex-shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.13em] text-muted-foreground">
+              <CardTitle className="flex items-center gap-2 font-display text-lg font-medium text-foreground">
                 <span aria-hidden className="h-3.5 w-[3px] rounded-full bg-gold" />
                 {notesLabel}
               </CardTitle>
@@ -209,7 +210,7 @@ export function NotesColumn({
                               }}
                               className="text-destructive focus:text-destructive"
                             >
-                              <Trash2 className="h-4 w-4 mr-2" />
+                              <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                               {t('notebooks.deleteNote')}
                             </DropdownMenuItem>
                           </DropdownMenuContent>

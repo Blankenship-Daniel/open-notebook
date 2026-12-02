@@ -15,17 +15,17 @@
 @variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
-   OPEN NOTEBOOK — DESIGN FOUNDATION ("Quiet Green")
+   OPEN NOTEBOOK — HARMONICS (@harmonics/lattice-ui; its DESIGN.md is the reference)
 
    The laws, in one breath:
-     fern acts · teal speaks (AI/system voice) · red destroys, and only destroys
-     warn is clay, never the action hues · color never washes a reading surface
-     hairline borders, near-zero shadows — popovers own the one real shadow
-     geometry is squared, 4–6px, floor is 4 · mono is for data, not prose
+     paper and ink, nothing louder · four accents (lake, honey, jade, clay), and
+     alert crimson only for what asks a decision · what floats is glass, the page
+     stays paper · depth is a flat side lit from the upper left, never a blur ·
+     keys are pills a finger tall, fields are wells · Atkinson reads at 15–17px,
+     Fraunces titles · a choice that is on carries the lattice's small triangle
 
-   Layering: raw palette + semantic raws live in :root and are overridden by
-   `.dark`; every alias defined with var() re-resolves automatically — never
-   duplicate aliases into the dark block.
+   Layering: Harmonics' tokens switch on data-theme (set with .dark), so every
+   alias below re-resolves in dark on its own; there is no .dark colour block.
    ========================================================================== */
 
 @theme inline {
@@ -33,8 +33,26 @@
   --color-foreground: var(--foreground);
   /* Harmonics faces (@harmonics/lattice-ui/fonts.css): Atkinson Hyperlegible Next reads, Fraunces titles */
   --font-sans: var(--font-body-family);
-  --font-mono: var(--font-spline-mono), ui-monospace, "SF Mono", Menlo, monospace;
-  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: var(--font-page-heading-family);
+
+  /* Harmonics' type scale (tokens.css): Atkinson reads at 15–17px, never at shadcn's 12–14.
+     xs is a label, sm a small line, base the body, lg a page heading, then lead, heading and
+     display. */
+  --text-xs: var(--font-label-size, 0.875rem);
+  --text-xs--line-height: 1.3;
+  --text-sm: var(--font-universal-small-size);
+  --text-sm--line-height: var(--font-universal-small-leading);
+  --text-base: var(--font-universal-body-size);
+  --text-base--line-height: var(--font-universal-body-leading);
+  --text-lg: var(--font-page-heading-size);
+  --text-lg--line-height: 1.3;
+  --text-xl: var(--font-universal-lead-size);
+  --text-xl--line-height: 1.35;
+  --text-2xl: var(--font-universal-heading-size);
+  --text-2xl--line-height: var(--font-universal-heading-leading);
+  --text-3xl: var(--font-universal-display-size);
+  --text-3xl--line-height: var(--font-universal-display-leading);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -152,32 +170,35 @@
   --fern-deep: color-mix(in srgb, var(--color-jade) 82%, var(--color-ink));
   --fern-tint: color-mix(in srgb, var(--color-jade) 14%, var(--color-paper));
 
-  --sage: #5e7a54;
-  --sage-deep: #47603f;
-  --sage-tint: #e5ebdc;
+  /* Harmonics has four accents and no others: lake, honey, jade, clay. Open Notebook's other
+     hues fold into them, so every bg-sage / text-gold … utility still resolves. */
+  --sage: var(--fern);
+  --sage-deep: var(--fern-deep);
+  --sage-tint: var(--fern-tint);
 
-  --gold: #a97b12;
-  --gold-deep: #7c5a05;
-  --gold-tint: #f3ead3;
+  --gold: var(--color-honey);
+  --gold-deep: color-mix(in srgb, var(--color-honey) 62%, var(--color-ink));
+  --gold-tint: color-mix(in srgb, var(--color-honey) 18%, var(--color-paper));
 
   --teal: var(--color-lake);
   --teal-deep: color-mix(in srgb, var(--color-lake) 82%, var(--color-ink));
   --teal-tint: color-mix(in srgb, var(--color-lake) 14%, var(--color-paper));
 
-  --plum: #5d4991;
-  --plum-tint: #eae6f3;
+  --plum: var(--clay);
+  --plum-tint: var(--clay-tint);
 
-  --mauve: #8d5b80;
-  --mauve-deep: #714566;
-  --mauve-tint: #f1e5ee;
+  --mauve: var(--clay);
+  --mauve-deep: var(--clay-deep);
+  --mauve-tint: var(--clay-tint);
 
-  --slate: #4e6b84;
-  --slate-deep: #3a5468;
-  --slate-tint: #e1e8ee;
+  /* slate is no accent: it is the soft ink */
+  --slate: var(--color-ink-soft);
+  --slate-deep: var(--color-ink);
+  --slate-tint: var(--surface-recessed);
 
-  --violet: #6e51a6;
-  --violet-deep: #57408a;
-  --violet-tint: #ebe5f5;
+  --violet: var(--teal);
+  --violet-deep: var(--teal-deep);
+  --violet-tint: var(--teal-tint);
 
   --clay: var(--color-universal-berry);
   --clay-deep: color-mix(in srgb, var(--color-universal-berry) 82%, var(--color-ink));
@@ -284,7 +305,7 @@
   /* --------------------------------------------------------------
      shadcn semantic slots — the contract existing components use
      -------------------------------------------------------------- */
-  --radius: 5px;
+  --radius: var(--radius-universal-soft-large);
   --background: var(--bg);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -305,8 +326,8 @@
   --chart-1: var(--fern);
   --chart-2: var(--teal);
   --chart-3: var(--gold);
-  --chart-4: var(--plum);
-  --chart-5: var(--slate);
+  --chart-4: var(--clay);
+  --chart-5: var(--ink-soft);
   --sidebar: var(--color-glass-frost);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
@@ -317,34 +338,19 @@
   --sidebar-ring: var(--color-ink);
 }
 
-/* ============================================================================
-   DARK — overrides raw layers only; var() aliases re-resolve on their own
-   ========================================================================== */
-.dark {
-  /* core palette */
-  --sage: #93b084;
-  --sage-deep: #a8c299;
-  --sage-tint: #232b1d;
-  --gold: #cfa13e;
-  --gold-deep: #ddb55f;
-  --gold-tint: #322b1b;
-  --plum: #a290d3;
-  --plum-tint: #29253a;
-  --mauve: #c892ba;
-  --mauve-deep: #d6a8cb;
-  --mauve-tint: #322230;
-  --slate: #8fafc8;
-  --slate-deep: #a5c1d6;
-  --slate-tint: #212b34;
-  --violet: #a995db;
-  --violet-deep: #bcaae6;
-  --violet-tint: #2b2540;
-
-}
+/* No .dark block: every colour above resolves through Harmonics' tokens, which switch on
+   data-theme (set with .dark by ThemeProvider). */
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+  }
+
+  /* Focus is Harmonics' (base.css): an ink line just outside whatever has the keyboard, following
+     its round. Components that set their own ring keep it. */
+  :focus-visible {
+    outline: var(--tree-focus-width) solid var(--color-ink);
+    outline-offset: var(--tree-focus-offset-width);
   }
 
   html {
@@ -404,15 +410,26 @@
     background-color: var(--sidebar-accent) !important;
   }
 
-  /* Cards separate with hairlines, not shadows; hover raises the surface */
+  /* A card is a raised plate (Card); one that opens something lifts a little under the pointer,
+     as a key does, and its frame turns to ink. */
   .card-hover {
-    @apply transition-colors duration-150 cursor-pointer;
+    cursor: pointer;
+    transition:
+      transform 280ms cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 280ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  .card-hover:hover {
-    background-color: var(--surface-raised) !important;
-    border-color: var(--color-frame);
-    box-shadow: var(--shadow-lift);
+  @media (hover: hover) {
+    .card-hover:hover {
+      box-shadow: calc(var(--hm-thick) * 0.525) calc(var(--hm-thick) * 1.5) 0 var(--color-glass-side);
+      transform: translate(calc(var(--hm-thick) * -0.175), calc(var(--hm-thick) * -0.5));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-hover {
+      transition: none;
+    }
   }
 
   /* Ensure clickable cards show pointer cursor */
@@ -428,5 +445,100 @@
   .prose blockquote p::before,
   .prose blockquote p::after {
     content: none !important;
+  }
+}
+
+/* ============================================================================
+   HARMONICS PATTERNS (ported from @harmonics/lattice-ui page.css, which keys on
+   button[aria-pressed]; Radix marks the chosen tab with data-state="active")
+   ========================================================================== */
+@layer components {
+  /* Tabs: one strip of keys sharing every edge, round only at its two ends. The chosen one is
+     a key held down in smoke glass with the lattice's small triangle in its foot. */
+  .hm-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 0 var(--tree-rule-width) calc(var(--hm-thick) + var(--tree-rule-width)) 0;
+  }
+
+  .hm-tab {
+    position: relative;
+    min-height: var(--tree-target-size);
+    margin: 0 calc(-1 * var(--tree-rule-width)) calc(-1 * var(--tree-rule-width)) 0;
+    padding: 0 var(--space-tree-4);
+    border: var(--tree-rule-width) solid var(--color-frame);
+    border-radius: 0;
+    background-color: var(--color-glass-key);
+    background-image: linear-gradient(
+      120deg,
+      var(--color-glass-sheen) 0,
+      var(--color-glass-sheen) calc(var(--tree-target-size) * 0.5),
+      transparent calc(var(--tree-target-size) * 0.5)
+    );
+    box-shadow:
+      inset var(--tree-rule-width) var(--tree-rule-width) 0 var(--color-glass-rim),
+      calc(var(--hm-thick) * 0.35) var(--hm-thick) 0 var(--color-key-side);
+    color: var(--color-ink);
+    transition:
+      transform 280ms cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 280ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .hm-tab:first-child {
+    border-start-start-radius: calc(var(--tree-target-size) / 2);
+    border-end-start-radius: calc(var(--tree-target-size) / 2);
+  }
+
+  .hm-tab:last-child {
+    border-start-end-radius: calc(var(--tree-target-size) / 2);
+    border-end-end-radius: calc(var(--tree-target-size) / 2);
+  }
+
+  .hm-tab:hover:not(:disabled) {
+    z-index: 1;
+    border-color: var(--color-ink);
+  }
+
+  .hm-tab[data-state="active"] {
+    z-index: 1;
+    border-color: var(--color-ink);
+    background-color: var(--color-glass-smoke);
+    background-image: none;
+    box-shadow: inset var(--tree-rule-width) var(--tree-rule-width) 0 var(--color-glass-rim);
+    color: var(--color-on-ink);
+    transform: translate(calc(var(--hm-thick) * 0.35), var(--hm-thick));
+  }
+
+  .hm-tab[data-state="active"]::after {
+    content: "";
+    position: absolute;
+    bottom: calc(var(--space-tree-1) * 0.75);
+    left: 50%;
+    width: var(--space-tree-2);
+    height: calc(var(--space-tree-2) * 0.866);
+    background: var(--color-on-ink);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    translate: -50% 0;
+  }
+
+  .hm-tab:focus-visible {
+    z-index: 2;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hm-tab {
+      transition: none;
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .hm-tab {
+      background-color: var(--color-raised);
+      background-image: none;
+    }
+
+    .hm-tab[data-state="active"] {
+      background-color: var(--color-ink);
+    }
   }
 }

@@ -465,7 +465,6 @@ export const zhTW = {
   },
   searchPage: {
     askAndSearch: "提問與搜尋",
-    chooseAMode: "選擇模式",
     askBeta: "提問 (beta)",
     search: "搜尋",
     askYourKb: "向您的知識庫提問 (beta)",
@@ -564,7 +563,6 @@ export const zhTW = {
     noProfilesFound: "未找到單集簡介。在生成播客之前，請先建立一個單集簡介。",
     listTitle: "播客",
     listDesc: "跟踪生成的單集並管理可重複使用的簡介。",
-    chooseAView: "選擇視圖",
     episodesTab: "單集",
     templatesTab: "設定檔",
     overviewTitle: "單集概覽",
@@ -832,7 +830,6 @@ export const zhTW = {
   transformations: {
     title: "內容轉換規則",
     desc: "轉換規則是用於讓大模型處理來源並提取見解、摘要等的提示詞。",
-    workspace: "選擇工作區",
     playground: "實驗室",
     defaultPrompt: "預設全局提示詞",
     defaultPromptDesc: "該提示詞將被新增到您所有的轉換提示詞中",

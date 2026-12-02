@@ -36,7 +36,7 @@ export default function PodcastsPage() {
           </header>
 
           {hasUnconfiguredProfiles ? (
-            <Alert className="bg-warn-tint text-warn border-warn/30">
+            <Alert variant="destructive">
               <AlertTriangle className="h-4 w-4" />
               <AlertTitle>{t('podcasts.setupRequired')}</AlertTitle>
               <AlertDescription>
@@ -51,7 +51,6 @@ export default function PodcastsPage() {
             className="space-y-6"
           >
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('podcasts.chooseAView')}</p>
               <TabsList aria-label={t('common.accessibility.podcastViews')} className="w-full max-w-md">
                 <TabsTrigger value="episodes">
                   <Mic className="h-4 w-4" />

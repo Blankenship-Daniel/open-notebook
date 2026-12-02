@@ -2,12 +2,14 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+// A Harmonics plate: raised paper standing on its flat side, the light from the upper left. No
+// frame is drawn round it; a caller's border-* classes only colour an edge it asks for.
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground flex flex-col gap-6 rounded-lg border py-6",
+        "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border border-transparent py-6 shadow-(--shadow-lift)",
         className
       )}
       {...props}
@@ -32,7 +34,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      className={cn("leading-none font-semibold", className)}
+      className={cn("font-display text-lg leading-tight font-medium", className)}
       {...props}
     />
   )

@@ -4,13 +4,14 @@ import { useState } from 'react'
 import { NotebookResponse } from '@/lib/types/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore } from 'lucide-react'
 import { useUpdateNotebook } from '@/lib/hooks/use-notebooks'
 import { NotebookDeleteDialog } from './NotebookDeleteDialog'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
 import { InlineEdit } from '@/components/common/InlineEdit'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface NotebookHeaderProps {
   notebook: NotebookResponse
@@ -91,7 +92,7 @@ export function NotebookHeader({ notebook }: NotebookHeaderProps) {
                 onClick={() => setShowDeleteDialog(true)}
                 className="text-destructive hover:text-destructive"
               >
-                <Trash2 className="h-4 w-4 mr-2" />
+                <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                 {t('common.delete')}
               </Button>
             </div>

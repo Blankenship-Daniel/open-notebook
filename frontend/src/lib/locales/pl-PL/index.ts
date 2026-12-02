@@ -465,7 +465,6 @@ export const plPL = {
   },
   searchPage: {
     askAndSearch: "Pytaj i szukaj",
-    chooseAMode: "Wybierz tryb",
     askBeta: "Pytaj (beta)",
     search: "Szukaj",
     askYourKb: "Zapytaj swoją bazę wiedzy (beta)",
@@ -564,7 +563,6 @@ export const plPL = {
     noProfilesFound: "Nie znaleziono profili odcinków. Utwórz profil odcinka przed wygenerowaniem podcastu.",
     listTitle: "Podcasty",
     listDesc: "Śledź wygenerowane odcinki i zarządzaj wielokrotnego użytku profilami.",
-    chooseAView: "Wybierz widok",
     episodesTab: "Odcinki",
     templatesTab: "Profile",
     overviewTitle: "Przegląd odcinków",
@@ -832,7 +830,6 @@ export const plPL = {
   transformations: {
     title: "Transformacje",
     desc: "Transformacje to prompty używane przez model LLM do przetwarzania źródła oraz wyodrębniania wglądów, podsumowań itp.",
-    workspace: "Wybierz obszar roboczy",
     playground: "Piaskownica",
     defaultPrompt: "Domyślny prompt transformacji",
     defaultPromptDesc: "Zostanie dodany do wszystkich Twoich promptów transformacji",

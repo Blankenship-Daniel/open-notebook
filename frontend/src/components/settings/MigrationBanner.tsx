@@ -19,7 +19,7 @@ export function MigrationBanner({ providersToMigrate }: MigrationBannerProps) {
   }
 
   return (
-    <Alert className="border-warn/30 bg-warn-tint">
+    <Alert variant="destructive">
       <AlertTriangle className="h-4 w-4 text-warn" />
       <AlertTitle className="text-warn">
         {t('apiKeys.migrationAvailable')}

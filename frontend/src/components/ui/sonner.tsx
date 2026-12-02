@@ -3,6 +3,8 @@
 import { useThemeStore } from "@/lib/stores/theme-store"
 import { Toaster as Sonner, ToasterProps } from "sonner"
 
+// Toasts are Harmonics frost panes (glass.css), like every other thing that floats: ink on frost,
+// the secondary line in soft ink, which holds its contrast in light and dark.
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useThemeStore((state) => state.theme)
   const systemTheme = useThemeStore((state) => state.getSystemTheme())
@@ -12,14 +14,24 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={effectiveTheme as ToasterProps["theme"]}
       className="toaster group"
+      toastOptions={{
+        classNames: {
+          toast: "glass !border-0 !shadow-none",
+          description: "!text-(--color-ink-soft)",
+        },
+      }}
       style={
         {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--success-bg": "var(--popover)",
-          "--success-text": "var(--popover-foreground)",
-          "--success-border": "var(--border)",
+          "--normal-bg": "var(--color-glass-frost)",
+          "--normal-text": "var(--color-ink)",
+          "--normal-border": "transparent",
+          "--success-bg": "var(--color-glass-frost)",
+          "--success-text": "var(--color-ink)",
+          "--success-border": "transparent",
+          "--error-bg": "var(--color-glass-frost)",
+          "--error-text": "var(--color-alert)",
+          "--error-border": "transparent",
+          "--border-radius": "var(--radius-universal-soft-large)",
         } as React.CSSProperties
       }
       {...props}

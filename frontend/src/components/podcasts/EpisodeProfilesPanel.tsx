@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Copy, Edit3, MoreVertical, Trash2, Users } from 'lucide-react'
+import { AlertTriangle, Copy, MoreVertical, Users } from 'lucide-react'
 
 import { EpisodeProfile, SpeakerProfile, needsModelSetup } from '@/lib/types/podcasts'
 import {
@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface EpisodeProfilesPanelProps {
   episodeProfiles: EpisodeProfile[]
@@ -141,7 +142,7 @@ export function EpisodeProfilesPanel({
                       size="sm"
                       onClick={() => setEditProfile(profile)}
                     >
-                      <Edit3 className="mr-2 h-4 w-4" /> {t('podcasts.edit')}
+                      <LatticeIcon name="name" className="mr-2 h-4 w-4" /> {t('podcasts.edit')}
                     </Button>
                     <AlertDialog>
                       <DropdownMenu>
@@ -170,7 +171,7 @@ export function EpisodeProfilesPanel({
                           <DropdownMenuSeparator />
                           <AlertDialogTrigger asChild>
                             <DropdownMenuItem className="text-destructive focus:text-destructive">
-                              <Trash2 className="h-4 w-4 mr-2" />
+                              <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                               {t('podcasts.delete')}
                             </DropdownMenuItem>
                           </AlertDialogTrigger>
@@ -200,7 +201,7 @@ export function EpisodeProfilesPanel({
                 <CardContent className="space-y-4 text-sm">
                   <div className="grid gap-3 md:grid-cols-2">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold text-muted-foreground">
                         {t('podcasts.outlineModel')}
                       </p>
                       <p className="text-foreground">
@@ -210,7 +211,7 @@ export function EpisodeProfilesPanel({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold text-muted-foreground">
                         {t('podcasts.transcriptModel')}
                       </p>
                       <p className="text-foreground">
@@ -220,21 +221,21 @@ export function EpisodeProfilesPanel({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold text-muted-foreground">
                         {t('podcasts.segments')}
                       </p>
                       <p className="text-foreground">{profile.num_segments}</p>
                     </div>
                     {profile.language ? (
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <p className="text-xs font-semibold text-muted-foreground">
                           {t('podcasts.language')}
                         </p>
                         <p className="text-foreground">{profile.language}</p>
                       </div>
                     ) : null}
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold text-muted-foreground">
                         {t('podcasts.speakerProfile')}
                       </p>
                       <div className="flex items-center gap-2 text-foreground">
@@ -255,7 +256,7 @@ export function EpisodeProfilesPanel({
 
                   {profile.default_briefing ? (
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-xs font-semibold text-muted-foreground">
                         {t('podcasts.defaultBriefingTitle')}
                       </p>
                       <p className="mt-1 whitespace-pre-wrap text-muted-foreground">

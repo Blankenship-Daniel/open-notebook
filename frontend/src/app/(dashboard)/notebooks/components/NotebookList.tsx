@@ -6,7 +6,8 @@ import { NotebookRow } from './NotebookRow'
 import { useNotebookViewStore } from '@/lib/stores/notebook-view-store'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { EmptyState } from '@/components/common/EmptyState'
-import { Book, ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import { CubeStack } from '@/components/common/CubeStack'
+import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useState } from 'react'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -47,7 +48,7 @@ export function NotebookList({
   if (!notebooks || notebooks.length === 0) {
     return (
       <EmptyState
-        icon={Book}
+        art={<CubeStack count={0} side={28} />}
         title={emptyTitle ?? t('common.noResults')}
         description={emptyDescription ?? t('chat.startByCreating')}
         action={onAction && actionLabel ? (

@@ -11,25 +11,14 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu'
-import {
-  FileText,
-  ExternalLink,
-  Upload,
-  MoreVertical,
-  Trash2,
-  RefreshCw,
-  Clock,
-  CheckCircle,
-  AlertTriangle,
-  Loader2,
-  Unlink
-} from 'lucide-react'
+import { FileText, ExternalLink, Upload, MoreVertical, RefreshCw, Clock, CheckCircle, AlertTriangle, Loader2, Unlink } from 'lucide-react'
 import { useSourceStatus } from '@/lib/hooks/use-sources'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import type { TFunction } from 'i18next'
 import { cn } from '@/lib/utils'
 import { ContextToggle } from '@/components/common/ContextToggle'
 import { ContextMode } from '@/app/(dashboard)/notebooks/[id]/page'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface SourceCardProps {
   source: SourceListResponse
@@ -393,7 +382,7 @@ function SourceCardImpl({
                 disabled={!onDelete}
                 className="text-destructive focus:text-destructive"
               >
-                <Trash2 className="h-4 w-4 mr-2" />
+                <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                 {t('sources.deleteSource')}
               </DropdownMenuItem>
             </DropdownMenuContent>

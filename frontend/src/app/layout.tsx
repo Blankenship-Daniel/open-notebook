@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Spline_Sans_Mono } from "next/font/google";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import { Toaster } from "@/components/ui/sonner";
@@ -11,12 +10,8 @@ import { ConnectionGuard } from "@/components/common/ConnectionGuard";
 import { themeScript } from "@/lib/theme-script";
 import { I18nProvider } from "@/components/providers/I18nProvider";
 
-// Body and title faces are Harmonics' (globals.css imports @harmonics/lattice-ui/fonts.css);
-// only the data face still comes from Google Fonts.
-const splineSansMono = Spline_Sans_Mono({
-  subsets: ["latin"],
-  variable: "--font-spline-mono",
-});
+// Every face is Harmonics' (globals.css imports them from @harmonics/lattice-ui): Atkinson
+// Hyperlegible Next reads, Fraunces titles; code reads in the system's monospace.
 
 export const metadata: Metadata = {
   title: "Open Notebook",
@@ -37,7 +32,7 @@ export default async function RootLayout({
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body
-        className={`${splineSansMono.variable} font-sans`}
+        className="font-sans"
       >
         <ErrorBoundary>
           <ThemeProvider>

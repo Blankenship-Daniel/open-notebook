@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { ChevronDown, ChevronRight, Trash2, Wand2, Edit } from 'lucide-react'
+import { ChevronDown, ChevronRight, Wand2 } from 'lucide-react'
 import { Transformation } from '@/lib/types/transformations'
 import { useDeleteTransformation } from '@/lib/hooks/use-transformations'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { cn } from '@/lib/utils'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface TransformationCardProps {
   transformation: Transformation
@@ -63,7 +64,7 @@ export function TransformationCard({ transformation, onPlayground, onEdit }: Tra
                 )}
                 {onEdit && (
                   <Button variant="outline" size="sm" onClick={onEdit}>
-                    <Edit className="h-4 w-4 mr-2" />
+                    <LatticeIcon name="name" className="h-4 w-4 mr-2" />
                     {t('common.edit')}
                   </Button>
                 )}
@@ -73,7 +74,7 @@ export function TransformationCard({ transformation, onPlayground, onEdit }: Tra
                   className="text-destructive hover:text-destructive"
                   onClick={() => setShowDeleteDialog(true)}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <LatticeIcon name="bin" className="h-4 w-4" />
                 </Button>
               </div>
             </div>

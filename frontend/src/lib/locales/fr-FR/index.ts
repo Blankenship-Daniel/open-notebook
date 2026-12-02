@@ -465,7 +465,6 @@ export const frFR = {
   },
   searchPage: {
     askAndSearch: "Poser une question et Rechercher",
-    chooseAMode: "Choisir un mode",
     askBeta: "Demander (bêta)",
     search: "Recherche",
     askYourKb: "Interroger votre base de connaissances (bêta)",
@@ -564,7 +563,6 @@ export const frFR = {
     noProfilesFound: "Aucun profil d'épisode trouvé. Créez un profil d'épisode avant de générer un podcast.",
     listTitle: "Podcasts",
     listDesc: "Suivez les épisodes générés et gérez les profils réutilisables.",
-    chooseAView: "Choisir une vue",
     episodesTab: "Épisodes",
     templatesTab: "Profils",
     overviewTitle: "Aperçu des épisodes",
@@ -832,7 +830,6 @@ export const frFR = {
   transformations: {
     title: "Transformations",
     desc: "Les transformations sont des prompts utilisés par le LLM pour traiter une source et extraire des aperçus, des résumés, etc.",
-    workspace: "Choisissez un espace de travail",
     playground: "Bac à sable (Playground)",
     defaultPrompt: "Prompt de transformation par défaut",
     defaultPromptDesc: "Ceci sera ajouté à tous vos prompts de transformation",

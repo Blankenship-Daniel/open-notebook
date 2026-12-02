@@ -465,7 +465,6 @@ export const caES = {
   },
   searchPage: {
     askAndSearch: "Pregunta i cerca",
-    chooseAMode: "Tria un mode",
     askBeta: "Pregunta (beta)",
     search: "Cerca",
     askYourKb: "Pregunta a la teva base de coneixement (beta)",
@@ -564,7 +563,6 @@ export const caES = {
     noProfilesFound: "No s'ha trobat cap perfil d'episodi. Crea un perfil d'episodi abans de generar un podcast.",
     listTitle: "Podcasts",
     listDesc: "Fes un seguiment dels episodis generats i gestiona els perfils reutilitzables.",
-    chooseAView: "Tria una vista",
     episodesTab: "Episodis",
     templatesTab: "Perfils",
     overviewTitle: "Visió general dels episodis",
@@ -832,7 +830,6 @@ export const caES = {
   transformations: {
     title: "Transformacions",
     desc: "Les transformacions són instruccions que el model de llenguatge usarà per processar una font i extreure'n anàlisis, resums, etc.",
-    workspace: "Tria una àrea de treball",
     playground: "Camp de proves",
     defaultPrompt: "Instrucció de transformació per defecte",
     defaultPromptDesc: "S'afegirà a totes les teves instruccions de transformació",

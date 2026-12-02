@@ -5,7 +5,7 @@ import { NotebookResponse } from '@/lib/types/api'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { MoreHorizontal, Archive, ArchiveRestore, Trash2, FileText, StickyNote } from 'lucide-react'
+import { MoreHorizontal, Archive, ArchiveRestore, FileText, StickyNote } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import {
   DropdownMenu,
@@ -18,6 +18,9 @@ import { NotebookDeleteDialog } from './NotebookDeleteDialog'
 import { useState } from 'react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { getDateLocale } from '@/lib/utils/date-locale'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
+import { CubeStack } from '@/components/common/CubeStack'
+
 interface NotebookCardProps {
   notebook: NotebookResponse
 }
@@ -50,7 +53,6 @@ export function NotebookCard({ notebook }: NotebookCardProps) {
           <CardHeader className="pb-3">
             <div className="flex items-start justify-between">
               <div className="flex-1 min-w-0">
-                <span aria-hidden className="mb-2 block h-2 w-2 rounded-[3px] bg-teal" />
                 <CardTitle className="text-base truncate">
                   {notebook.name}
                 </CardTitle>
@@ -93,7 +95,7 @@ export function NotebookCard({ notebook }: NotebookCardProps) {
                     }}
                     className="text-destructive"
                   >
-                    <Trash2 className="h-4 w-4 mr-2" />
+                    <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                     {t('common.delete')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -114,15 +116,20 @@ export function NotebookCard({ notebook }: NotebookCardProps) {
             </div>
 
             {/* Item counts footer */}
-            <div className="mt-3 flex items-center gap-3 border-t pt-3 text-xs text-muted-foreground">
+            <div className="mt-3 flex items-end gap-3 border-t pt-3 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <FileText className="h-3 w-3" />
-                <span>{notebook.source_count}</span>
+                <span className="tabular-nums">{notebook.source_count}</span>
               </span>
               <span className="flex items-center gap-1">
                 <StickyNote className="h-3 w-3" />
-                <span>{notebook.note_count}</span>
+                <span className="tabular-nums">{notebook.note_count}</span>
               </span>
+              {/* how much is inside, as the lattice shows it: a stack of cubes */}
+              <CubeStack
+                count={notebook.source_count + notebook.note_count}
+                className="ml-auto"
+              />
             </div>
           </CardContent>
       </Card>

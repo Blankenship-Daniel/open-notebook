@@ -86,7 +86,7 @@ export function ContextToggle<TMode extends ContextMode = ContextMode>({
         </TooltipTrigger>
         <TooltipContent>
           <p className="text-xs">{config.label}</p>
-          <p className="text-[10px] text-muted-foreground mt-1">
+          <p className="text-xs text-muted-foreground mt-1">
             {t('common.contextModes.clickToCycle')}
           </p>
         </TooltipContent>

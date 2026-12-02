@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { NotebookResponse } from '@/lib/types/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { MoreHorizontal, Archive, ArchiveRestore, Trash2, FileText, StickyNote } from 'lucide-react'
+import { MoreHorizontal, Archive, ArchiveRestore, FileText, StickyNote } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import {
   DropdownMenu,
@@ -18,6 +18,7 @@ import { NotebookDeleteDialog } from './NotebookDeleteDialog'
 import { useState } from 'react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { getDateLocale } from '@/lib/utils/date-locale'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface NotebookRowProps {
   notebook: NotebookResponse
@@ -124,7 +125,7 @@ export function NotebookRow({ notebook }: NotebookRowProps) {
               }}
               className="text-destructive"
             >
-              <Trash2 className="h-4 w-4 mr-2" />
+              <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
               {t('common.delete')}
             </DropdownMenuItem>
           </DropdownMenuContent>

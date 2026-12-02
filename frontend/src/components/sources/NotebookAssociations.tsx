@@ -108,7 +108,7 @@ export function NotebookAssociations({
   if (isLoading) {
     return (
       <section className="mt-6 border-t border-border pt-5">
-        <h3 className="flex items-center gap-2 text-[15.5px] font-medium">
+        <h3 className="flex items-center gap-2 text-base font-medium">
           <BookOpen className="h-4 w-4" />
           {t('sources.manageNotebooks')}
         </h3>
@@ -125,7 +125,7 @@ export function NotebookAssociations({
   if (!notebooks || notebooks.length === 0) {
     return (
       <section className="mt-6 border-t border-border pt-5">
-        <h3 className="flex items-center gap-2 text-[15.5px] font-medium">
+        <h3 className="flex items-center gap-2 text-base font-medium">
           <BookOpen className="h-4 w-4" />
           {t('sources.manageNotebooks')}
         </h3>
@@ -139,7 +139,7 @@ export function NotebookAssociations({
 
   return (
     <section className="mt-6 border-t border-border pt-5">
-      <h3 className="flex items-center gap-2 text-[15.5px] font-medium">
+      <h3 className="flex items-center gap-2 text-base font-medium">
         <BookOpen className="h-4 w-4" />
         {t('sources.manageNotebooks')}
       </h3>

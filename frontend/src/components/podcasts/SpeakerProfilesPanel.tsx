@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Copy, Edit3, MoreVertical, Trash2, Volume2 } from 'lucide-react'
+import { AlertTriangle, Copy, MoreVertical, Volume2 } from 'lucide-react'
 
 import { SpeakerProfile, needsModelSetup } from '@/lib/types/podcasts'
 import {
@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/lib/hooks/use-translation'
+import { LatticeIcon } from '@/components/ui/lattice-icon'
 
 interface SpeakerProfilesPanelProps {
   speakerProfiles: SpeakerProfile[]
@@ -172,7 +173,7 @@ export function SpeakerProfilesPanel({
                       size="sm"
                       onClick={() => setEditProfile(profile)}
                     >
-                      <Edit3 className="mr-2 h-4 w-4" /> {t('podcasts.edit')}
+                      <LatticeIcon name="name" className="mr-2 h-4 w-4" /> {t('podcasts.edit')}
                     </Button>
                     <AlertDialog>
                       <DropdownMenu>
@@ -204,7 +205,7 @@ export function SpeakerProfilesPanel({
                               className="text-destructive focus:text-destructive"
                               disabled={deleteDisabled}
                             >
-                              <Trash2 className="h-4 w-4 mr-2" />
+                              <LatticeIcon name="bin" className="h-4 w-4 mr-2" />
                               {t('podcasts.delete')}
                             </DropdownMenuItem>
                           </AlertDialogTrigger>

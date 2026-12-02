@@ -81,7 +81,7 @@ export function SourceInsightDialog({ open, onOpenChange, insight, onDelete }: S
             <span>{t('sources.sourceInsight')}</span>
             <div className="flex items-center gap-2">
               {displayInsight?.insight_type && (
-                <Badge variant="outline" className="gap-1.5 text-xs uppercase">
+                <Badge variant="outline" className="gap-1.5 text-xs">
                   <span className="h-1.5 w-1.5 rounded-full bg-teal" aria-hidden="true" />
                   {displayInsight.insight_type}
                 </Badge>
