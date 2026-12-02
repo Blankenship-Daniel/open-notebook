@@ -5,18 +5,16 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:outline-(length:--tree-focus-width) focus-visible:outline-solid focus-visible:outline-(--color-ink) focus-visible:outline-offset-(length:--tree-focus-offset-width) aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground hover:bg-primary-hover",
-        destructive:
-          "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
-        outline:
-          "border bg-transparent hover:bg-accent hover:text-accent-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground border hover:bg-accent",
+        // Harmonics glass keys (@harmonics/lattice-ui/glass.css): `glass` plus the kind in
+        // data-glass, set by Button below. A key keeps its frame, the line that says where it is.
+        default: "glass border border-(--color-ink)",
+        destructive: "glass border border-(--color-error)",
+        outline: "glass border border-(--color-frame)",
+        secondary: "glass border border-(--color-frame)",
         ghost:
           "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
@@ -35,6 +33,14 @@ const buttonVariants = cva(
   }
 )
 
+// The kind of glass each key is cut from; ghost and link stay bare.
+const GLASS_KIND: Record<string, string | undefined> = {
+  default: "smoke",
+  destructive: "clay",
+  outline: "clear",
+  secondary: "frost",
+}
+
 function Button({
   className,
   variant,
@@ -46,10 +52,12 @@ function Button({
     asChild?: boolean
   }) {
   const Comp = asChild ? Slot : "button"
+  const glass = GLASS_KIND[variant ?? "default"]
 
   return (
     <Comp
       data-slot="button"
+      data-glass={glass}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

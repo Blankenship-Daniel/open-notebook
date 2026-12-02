@@ -49,7 +49,8 @@ export function ConfirmDialog({
           <AlertDialogAction
             onClick={onConfirm}
             disabled={isLoading}
-            className={confirmVariant === 'destructive' ? 'bg-destructive text-white hover:bg-destructive/90' : ''}
+            data-glass={confirmVariant === 'destructive' ? 'clay' : 'smoke'}
+            className={confirmVariant === 'destructive' ? 'border-(--color-error)' : ''}
           >
             {isLoading ? (
               <>

@@ -1,5 +1,15 @@
+/* Harmonics glass, from @harmonics/lattice-ui. The tokens sit in the lowest layer so Open
+   Notebook's own variables win where a name is shared (--color-primary, --color-secondary,
+   --color-clay). glass.css stays unlayered, as Harmonics ships it, so `.glass` holds over
+   Tailwind's bg/shadow/rounded utilities on the same element. */
+@import "@harmonics/lattice-ui/tokens.css" layer(harmonics);
+/* Harmonics faces, one sheet each (fonts.css itself chains them with url() imports this pipeline drops) */
+@import "@harmonics/lattice-ui/fonts/atkinson-hyperlegible-next/index.css";
+@import "@harmonics/lattice-ui/fonts/atkinson-hyperlegible-next/wght-italic.css";
+@import "@harmonics/lattice-ui/fonts/fraunces/index.css";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@harmonics/lattice-ui/glass.css";
 @plugin "@tailwindcss/typography";
 
 @variant dark (&:where(.dark, .dark *));
@@ -21,9 +31,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-instrument-sans), "Helvetica Neue", Arial, sans-serif;
+  /* Harmonics faces (@harmonics/lattice-ui/fonts.css): Atkinson Hyperlegible Next reads, Fraunces titles */
+  --font-sans: var(--font-body-family);
   --font-mono: var(--font-spline-mono), ui-monospace, "SF Mono", Menlo, monospace;
-  --font-display: var(--font-bricolage), "Avenir Next", "Trebuchet MS", sans-serif;
+  --font-display: "Fraunces Variable", Georgia, serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -119,13 +130,13 @@
   --color-ctx-insights: var(--ctx-insights);
   --color-ctx-insights-tint: var(--ctx-insights-tint);
 
-  /* shape — squared: instrument, not toy; floor is 4px */
-  --radius-sm: 4px;
-  --radius-md: 5px;
-  --radius-lg: 5px;
-  --radius-xl: 6px;
+  /* shape — Harmonics' soft corners (a pane is soft-large; a key or field is a pill) */
+  --radius-sm: calc(var(--radius-universal-soft-large) * 0.375);
+  --radius-md: calc(var(--radius-universal-soft-large) * 0.5);
+  --radius-lg: calc(var(--radius-universal-soft-large) * 0.75);
+  --radius-xl: var(--radius-universal-soft-large);
 
-  /* depth — hairlines separate; popovers own the one real shadow */
+  /* depth — no blur: a flat side set down and a little right, the light from the upper left */
   --shadow-soft: var(--shadow-soft);
   --shadow-lift: var(--shadow-lift);
   --shadow-pop: var(--shadow-pop);
@@ -136,9 +147,10 @@
   /* --------------------------------------------------------------
      core palette — the owned hues, red-free
      -------------------------------------------------------------- */
-  --fern: #2e6b4f;
-  --fern-deep: #245740;
-  --fern-tint: #dfeae2;
+  /* fern, teal and clay are Harmonics' jade, lake and clay (they follow its light/dark) */
+  --fern: var(--color-jade);
+  --fern-deep: color-mix(in srgb, var(--color-jade) 82%, var(--color-ink));
+  --fern-tint: color-mix(in srgb, var(--color-jade) 14%, var(--color-paper));
 
   --sage: #5e7a54;
   --sage-deep: #47603f;
@@ -148,9 +160,9 @@
   --gold-deep: #7c5a05;
   --gold-tint: #f3ead3;
 
-  --teal: #0e7268;
-  --teal-deep: #095a51;
-  --teal-tint: #ddece8;
+  --teal: var(--color-lake);
+  --teal-deep: color-mix(in srgb, var(--color-lake) 82%, var(--color-ink));
+  --teal-tint: color-mix(in srgb, var(--color-lake) 14%, var(--color-paper));
 
   --plum: #5d4991;
   --plum-tint: #eae6f3;
@@ -167,51 +179,61 @@
   --violet-deep: #57408a;
   --violet-tint: #ebe5f5;
 
-  --clay: #b0451f;
-  --clay-deep: #93330f;
-  --clay-tint: #f5e4db;
+  --clay: var(--color-universal-berry);
+  --clay-deep: color-mix(in srgb, var(--color-universal-berry) 82%, var(--color-ink));
+  --clay-tint: color-mix(in srgb, var(--color-universal-berry) 14%, var(--color-paper));
 
   /* --------------------------------------------------------------
      semantic raws — surfaces, ink, hairlines, action, danger
      -------------------------------------------------------------- */
-  --bg: #f5f5f2;
-  --bg-deep: #eeeee9;
-  --surface: #fefefc;
-  --surface-raised: #ffffff;
-  --surface-recessed: #f4f4f0;
-  --surface-sunken: #ecece7;
+  /* Harmonics paper and ink (@harmonics/lattice-ui/tokens.css). Its tokens switch on
+     data-theme, which ThemeProvider sets with .dark, so none of these repeat in .dark. */
+  --bg: var(--color-paper);
+  --bg-deep: var(--color-paper);
+  --surface: var(--color-raised);
+  --surface-raised: var(--color-raised);
+  --surface-recessed: color-mix(in srgb, var(--color-ink) 4%, var(--color-paper));
+  --surface-sunken: color-mix(in srgb, var(--color-ink) 8%, var(--color-paper));
 
-  --ink: #23252a;
-  --ink-soft: #565a61;
-  --ink-faint: #878b92;
-  --ink-faintest: #a8abb1;
+  --ink: var(--color-ink);
+  --ink-soft: var(--color-ink-soft);
+  --ink-faint: color-mix(in srgb, var(--color-ink-soft) 72%, var(--color-paper));
+  --ink-faintest: color-mix(in srgb, var(--color-ink-soft) 50%, var(--color-paper));
 
-  --line: #e0e0da;
-  --line-soft: #e8e8e2;
-  --line-strong: #23252a;
+  --line: var(--color-rule);
+  --line-soft: color-mix(in srgb, var(--color-rule) 60%, var(--color-paper));
+  --line-strong: var(--color-ink);
 
-  --primary: #2e6b4f;
-  --primary-hover: #245740;
-  --on-primary: #f1f8f3;
+  /* the action is ink, as Harmonics' filled key is smoke glass */
+  --primary: var(--color-ink);
+  --primary-hover: color-mix(in srgb, var(--color-ink) 85%, var(--color-paper));
+  --on-primary: var(--color-on-ink);
 
-  --danger: #b0432d;
-  --danger-deep: #93341f;
-  --danger-tint: #f5e4df;
+  --danger: var(--color-error);
+  --danger-deep: color-mix(in srgb, var(--color-error) 82%, var(--color-ink));
+  --danger-tint: color-mix(in srgb, var(--color-error) 12%, var(--color-paper));
 
   --warn: var(--clay);
   --warn-deep: var(--clay-deep);
   --warn-tint: var(--clay-tint);
 
   /* teal evidence washes — the one sanctioned tinted text bg */
-  --excerpt-wash: #ecf3f0;
-  --best-match: rgba(14, 114, 104, 0.16);
-  --best-match-ring: rgba(14, 114, 104, 0.16);
+  --excerpt-wash: color-mix(in srgb, var(--color-lake) 8%, var(--color-paper));
+  --best-match: color-mix(in srgb, var(--color-lake) 16%, transparent);
+  --best-match-ring: color-mix(in srgb, var(--color-lake) 16%, transparent);
 
-  /* depth */
-  --shadow-soft: 0 1px 2px rgba(35, 37, 42, 0.06);
-  --shadow-lift: 0 1px 3px rgba(35, 37, 42, 0.1);
-  --shadow-pop: 0 1px 2px rgba(35, 37, 42, 0.08), 0 8px 26px rgba(35, 37, 42, 0.13);
-  --shadow-overlay: 0 2px 6px rgba(35, 37, 42, 0.1), 0 16px 44px rgba(35, 37, 42, 0.18);
+  /* depth — Harmonics has no blurred shadow: a piece stands on a flat side, set down and a
+     little right of it (DESIGN.md › Elevation & Depth) */
+  --hm-thick: calc(var(--space-tree-1) * 0.5);
+  /* a field is a shallow well ground into glass: shade along its upper-left inner edge, the far
+     lip catching the light */
+  --hm-well:
+    inset calc(var(--hm-thick) * 0.175) calc(var(--hm-thick) * 0.5) 0 var(--color-glass-edge),
+    inset calc(-1 * var(--tree-rule-width)) calc(-1 * var(--tree-rule-width)) 0 var(--color-glass-rim);
+  --shadow-soft: none;
+  --shadow-lift: calc(var(--hm-thick) * 0.35) var(--hm-thick) 0 var(--color-glass-side);
+  --shadow-pop: var(--shadow-lift);
+  --shadow-overlay: var(--shadow-lift);
 
   /* --------------------------------------------------------------
      aliases — re-resolve automatically in dark; defined once
@@ -279,20 +301,20 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line);
-  --ring: var(--teal);
+  --ring: var(--color-ink);
   --chart-1: var(--fern);
   --chart-2: var(--teal);
   --chart-3: var(--gold);
   --chart-4: var(--plum);
   --chart-5: var(--slate);
-  --sidebar: var(--bg-deep);
+  --sidebar: var(--color-glass-frost);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--on-primary);
   --sidebar-accent: var(--surface);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
-  --sidebar-ring: var(--teal);
+  --sidebar-ring: var(--color-ink);
 }
 
 /* ============================================================================
@@ -300,18 +322,12 @@
    ========================================================================== */
 .dark {
   /* core palette */
-  --fern: #55b285;
-  --fern-deep: #6cc298;
-  --fern-tint: #1b2f25;
   --sage: #93b084;
   --sage-deep: #a8c299;
   --sage-tint: #232b1d;
   --gold: #cfa13e;
   --gold-deep: #ddb55f;
   --gold-tint: #322b1b;
-  --teal: #3fb3a5;
-  --teal-deep: #64c5b9;
-  --teal-tint: #16302c;
   --plum: #a290d3;
   --plum-tint: #29253a;
   --mauve: #c892ba;
@@ -323,45 +339,7 @@
   --violet: #a995db;
   --violet-deep: #bcaae6;
   --violet-tint: #2b2540;
-  --clay: #f08a5c;
-  --clay-deep: #f5a07a;
-  --clay-tint: #35211a;
 
-  /* semantic raws */
-  --bg: #17181b;
-  --bg-deep: #121316;
-  --surface: #1e2024;
-  --surface-raised: #24262b;
-  --surface-recessed: #24262b;
-  --surface-sunken: #2b2d33;
-
-  --ink: #ecedea;
-  --ink-soft: #a9acb1;
-  --ink-faint: #74777d;
-  --ink-faintest: #63666c;
-
-  --line: #2e3036;
-  --line-soft: #26282d;
-  --line-strong: #ecedea;
-
-  --primary: #3d8e67;
-  --primary-hover: #479e74;
-  --on-primary: #ecf7f0;
-
-  --danger: #df7c63;
-  --danger-deep: #e9937d;
-  --danger-tint: #37231d;
-
-  /* evidence washes */
-  --excerpt-wash: #1c2a28;
-  --best-match: rgba(63, 179, 165, 0.2);
-  --best-match-ring: rgba(63, 179, 165, 0.2);
-
-  /* depth */
-  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-lift: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 30px rgba(0, 0, 0, 0.5);
-  --shadow-overlay: 0 2px 6px rgba(0, 0, 0, 0.4), 0 20px 52px rgba(0, 0, 0, 0.55);
 }
 
 @layer base {
@@ -398,10 +376,24 @@
   }
 
   /* Ensure sidebar gets proper theme */
+  /* The sidebar is a frost pane of Harmonics glass (glass.css' light, along its edge) */
   .app-sidebar {
     background-color: var(--sidebar);
     color: var(--sidebar-foreground);
     border-color: var(--sidebar-border);
+    -webkit-backdrop-filter: blur(var(--glass-blur-width)) saturate(1.7);
+    backdrop-filter: blur(var(--glass-blur-width)) saturate(1.7);
+    box-shadow:
+      inset var(--tree-rule-width) var(--tree-rule-width) 0 var(--color-glass-rim),
+      inset calc(-1 * var(--tree-rule-width)) 0 0 var(--color-glass-edge);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .app-sidebar {
+      background-color: var(--color-raised);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 
   .sidebar-menu-item {
@@ -419,7 +411,7 @@
 
   .card-hover:hover {
     background-color: var(--surface-raised) !important;
-    border-color: var(--border);
+    border-color: var(--color-frame);
     box-shadow: var(--shadow-lift);
   }
 
