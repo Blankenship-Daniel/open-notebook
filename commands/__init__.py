@@ -12,12 +12,6 @@ ensure_internal_no_proxy()
 # the worker writes podcast audio and deletes uploads, so create them here.
 ensure_data_dirs()
 
-# Jobs left in status='running' by a killed worker would otherwise never run
-# again (the worker only drains 'new' on startup). No-op outside the worker.
-from .requeue import requeue_on_worker_start
-
-requeue_on_worker_start()
-
 from .embedding_commands import (
     embed_insight_command,
     embed_note_command,
@@ -37,3 +31,11 @@ __all__ = [
     "generate_podcast_command",
     "process_source_command",
 ]
+
+# Jobs left in status='running' by a killed worker would otherwise never run
+# again (the worker only drains 'new' on startup). Runs after every command
+# module above has registered, so a requeued job never meets a partial
+# registry. No-op outside the worker.
+from .requeue import requeue_on_worker_start  # noqa: E402
+
+requeue_on_worker_start()

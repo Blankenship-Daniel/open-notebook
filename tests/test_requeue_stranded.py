@@ -12,11 +12,31 @@ async def test_requeue_resets_running_rows():
     with patch.object(
         requeue,
         "repo_query",
-        new=AsyncMock(return_value=[{"id": "command:a"}, {"id": "command:b"}]),
+        new=AsyncMock(side_effect=[[], [{"id": "command:a"}, {"id": "command:b"}]]),
     ) as q:
         assert await requeue.requeue_stranded_commands() == 2
-    sql = q.await_args_list[0].args[0]
+    sql = q.await_args_list[1].args[0]
     assert "status = 'running'" in sql and "SET status = 'new'" in sql
+    assert "requeued = (requeued ?? 0) + 1" in sql
+    assert "TIMEOUT" in sql
+
+
+@pytest.mark.asyncio
+async def test_unsafe_and_exhausted_commands_fail_first():
+    with patch.object(
+        requeue,
+        "repo_query",
+        new=AsyncMock(
+            side_effect=[[{"id": "command:p", "name": "generate_podcast"}], []]
+        ),
+    ) as q:
+        assert await requeue.requeue_stranded_commands() == 0
+    sql, params = q.await_args_list[0].args
+    assert "SET status = 'failed'" in sql and "status = 'running'" in sql
+    assert "name IN $unsafe" in sql and "(requeued ?? 0) >= $max" in sql
+    assert "generate_podcast" in params["unsafe"]
+    assert "create_insight" in params["unsafe"]
+    assert params["max"] == requeue.MAX_REQUEUES
 
 
 @pytest.mark.asyncio
@@ -49,7 +69,9 @@ def test_hook_can_be_disabled(monkeypatch):
 
 def test_fresh_loop_runs_query(monkeypatch):
     with patch.object(
-        requeue, "repo_query", new=AsyncMock(return_value=[{"id": "command:x"}])
+        requeue,
+        "repo_query",
+        new=AsyncMock(side_effect=[[], [{"id": "command:x"}]]),
     ):
         assert requeue._run_in_fresh_loop() == 1
 

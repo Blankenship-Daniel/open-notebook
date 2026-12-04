@@ -11,6 +11,14 @@ Open Notebook runs a single worker process, so at worker startup every
 ``new``. Deployments that run several worker processes against one database
 must set ``OPEN_NOTEBOOK_WORKER_REQUEUE_STRANDED=false`` (another worker may
 legitimately be executing those jobs).
+
+Two guards keep a requeue from doing harm:
+
+- Commands that are not safe to run twice (``NOT_RERUNNABLE``: a podcast
+  creates a new episode and pays for every LLM/TTS call again; an insight is
+  a bare CREATE) are marked ``failed`` instead of re-run.
+- Each command is requeued at most ``MAX_REQUEUES`` times, counted in its
+  ``requeued`` field, so a job that kills the worker cannot crash-loop it.
 """
 
 import asyncio
@@ -24,6 +32,17 @@ from loguru import logger
 from open_notebook.database.repository import repo_query
 
 WORKER_ENTRYPOINT = "surreal-commands-worker"
+
+MAX_REQUEUES = 2
+NOT_RERUNNABLE = ("generate_podcast", "create_insight")
+# Server-side bound, shorter than the thread join below, so a slow UPDATE can
+# never land after the worker has started and flip its live jobs back to 'new'.
+QUERY_TIMEOUT = "20s"
+JOIN_TIMEOUT_SECONDS = 30
+INTERRUPTED_MESSAGE = (
+    "Interrupted by a worker restart and not re-run automatically "
+    "({reason}). Start it again if you still need it."
+)
 
 
 def _is_worker_process() -> bool:
@@ -43,10 +62,33 @@ def _enabled() -> bool:
 
 
 async def requeue_stranded_commands() -> int:
-    """Reset every ``running`` command to ``new``; returns how many."""
+    """Requeue safe ``running`` commands, fail the rest; returns how many were requeued."""
+    failed = await repo_query(
+        "UPDATE command SET status = 'failed', error_message = "
+        "IF name IN $unsafe THEN $unsafe_msg ELSE $limit_msg END "
+        "WHERE status = 'running' AND (name IN $unsafe OR (requeued ?? 0) >= $max) "
+        f"RETURN id, name TIMEOUT {QUERY_TIMEOUT}",
+        {
+            "unsafe": list(NOT_RERUNNABLE),
+            "max": MAX_REQUEUES,
+            "unsafe_msg": INTERRUPTED_MESSAGE.format(
+                reason="running it twice is not safe"
+            ),
+            "limit_msg": INTERRUPTED_MESSAGE.format(
+                reason=f"already requeued {MAX_REQUEUES} times"
+            ),
+        },
+    )
+    if isinstance(failed, list) and failed:
+        names = ", ".join(sorted({str(r.get("name")) for r in failed}))
+        logger.warning(
+            f"Marked {len(failed)} interrupted command(s) failed instead of "
+            f"re-running them ({names})."
+        )
     rows = await repo_query(
-        "UPDATE command SET status = 'new', result = NONE, error_message = NONE "
-        "WHERE status = 'running' RETURN id"
+        "UPDATE command SET status = 'new', result = NONE, error_message = NONE, "
+        "requeued = (requeued ?? 0) + 1 "
+        f"WHERE status = 'running' RETURN id TIMEOUT {QUERY_TIMEOUT}"
     )
     count = len(rows) if isinstance(rows, list) else 0
     if count:
@@ -72,7 +114,7 @@ def _run_in_fresh_loop() -> int:
     # already has an event loop running.
     t = threading.Thread(target=target, name="requeue-stranded", daemon=False)
     t.start()
-    t.join(timeout=30)
+    t.join(timeout=JOIN_TIMEOUT_SECONDS)
     return result["count"]
 
 

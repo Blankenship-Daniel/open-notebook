@@ -56,7 +56,7 @@ Normative rules for working on the Python backend. Architecture and design ratio
 
 - Retry config uses a blocklist: `stop_on: [ValueError]` — raise `ValueError` for permanent failures (no retry, job marked `failed`); any other exception auto-retries.
 - Submission is fire-and-forget via `submit_command()`; commands must be idempotent-ish under retry.
-- On worker start (never in the API process), `commands/requeue.py` resets commands stranded in `status='running'` by a killed worker back to `new`. Disable with `OPEN_NOTEBOOK_WORKER_REQUEUE_STRANDED=false` when running more than one worker.
+- On worker start (never in the API process), `commands/requeue.py` resets commands stranded in `status='running'` by a killed worker back to `new`, at most `MAX_REQUEUES` (2) times per command (counted in its `requeued` field); after that, and always for commands in `NOT_RERUNNABLE` (`generate_podcast`, `create_insight` — re-running them duplicates records), it marks them `failed` instead. A new command that is not safe to run twice belongs in that list. Disable with `OPEN_NOTEBOOK_WORKER_REQUEUE_STRANDED=false` when running more than one worker.
 - Podcast generation uses `max_attempts: 1` on purpose (prevents duplicate episodes); retry is the explicit `POST /podcasts/episodes/{id}/retry` endpoint.
 
 ## Prompts (`prompts/`)
