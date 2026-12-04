@@ -949,7 +949,7 @@ export const enUS = {
     vertexProject: "GCP Project ID",
     vertexLocation: "Region",
     vertexCredentials: "Service Account JSON Path",
-    addConfig: "Add Configuration",
+    addConfig: "Add configuration",
     editConfig: "Edit Configuration",
     deleteConfig: "Delete Configuration",
     configName: "Configuration Name",

@@ -96,10 +96,10 @@ export function RecentlyViewed({ limit = 12 }: RecentlyViewedProps) {
               <Link
                 key={`${item.type}-${item.id}`}
                 href={getItemHref(item)}
-                className="group flex items-center gap-3 rounded-md border bg-card px-3 py-2 card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex items-center gap-3 rounded-xl bg-card px-3 py-2.5 shadow-(--shadow-lift) card-hover"
               >
                 <div
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted ${
                     item.type === 'notebook' ? 'text-teal' : 'text-sage'
                   }`}
                 >
@@ -108,7 +108,7 @@ export function RecentlyViewed({ limit = 12 }: RecentlyViewedProps) {
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="truncate text-sm font-medium">{item.title}</p>
-                    <span className="shrink-0 text-xs font-semiboldr text-muted-foreground">
+                    <span className="shrink-0 text-xs font-semibold text-muted-foreground">
                       {typeLabel}
                     </span>
                   </div>

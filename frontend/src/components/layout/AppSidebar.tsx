@@ -73,14 +73,39 @@ const getNavigation = (t: TFunction) => [
   },
 ] as const
 
-// The tri-hue mark recomposed in the owned palette: fern / gold / teal.
-function LogoPebbles({ className }: { className?: string }) {
+// The mark: an open book drawn from the Harmonics lattice. Two diamonds (the pages) meet at an
+// upright spine and rise outward at the lattice's 30°, lit from the upper left as every Harmonics
+// piece is: the left page in lake, the brand hue, the right in lake's side, the step darker every
+// universal tone has for its shaded face; two ruled lines of writing on each, in paper. Flat
+// fills, hard edges, no outline.
+const ROOT3_2 = Math.sqrt(3) / 2
+
+function LogoMark({ className, size = 22 }: { className?: string; size?: number }) {
+  const s = 10 // a page's upright edge, in drawing units
+  const w = s * ROOT3_2 // a page's width
+  // a ruled line across a page, parallel to its top edge, `d` below it
+  const rule = (side: -1 | 1, d: number) => {
+    const at = (t: number) => `${side * w * (1 - t)},${t * (s / 2) + d}`
+    return `M${at(0.2)} L${at(0.8)}`
+  }
   return (
-    <span className={cn('flex items-center gap-[3px]', className)} aria-hidden="true">
-      <span className="size-[9px] rounded-[3px] bg-fern" />
-      <span className="size-[9px] rounded-[3px] bg-gold" />
-      <span className="size-[9px] rounded-[3px] bg-teal" />
-    </span>
+    <svg
+      aria-hidden="true"
+      className={cn('shrink-0', className)}
+      width={size}
+      height={(size * 1.5 * s) / (2 * w)}
+      viewBox={`${-w} 0 ${2 * w} ${1.5 * s}`}
+    >
+      <polygon points={`${-w},0 0,${s / 2} 0,${1.5 * s} ${-w},${s}`} fill="var(--color-lake)" />
+      <polygon points={`${w},0 0,${s / 2} 0,${1.5 * s} ${w},${s}`} fill="var(--color-universal-sky-side)" />
+      <path
+        d={[-1, 1].flatMap((side) => [0.34, 0.62].map((d) => rule(side as -1 | 1, s * d))).join(' ')}
+        stroke="var(--color-paper)"
+        strokeWidth={0.8}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </svg>
   )
 }
 
@@ -94,6 +119,12 @@ export function AppSidebar() {
   const { t } = useTranslation()
   const navigation = getNavigation(t)
   const pathname = usePathname()
+  // One link is the page you are on: the one whose address is the longest match for the path.
+  // A plain startsWith marks Settings too on /settings/api-keys, which Models links to.
+  const activeHref = navigation
+    .flatMap((section) => section.items.map((item) => item.href as string))
+    .filter((href) => pathname === href || pathname?.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0]
   const { logout } = useAuth()
   const { isCollapsed, toggleCollapse } = useSidebarStore()
   const { openSourceDialog, openNotebookDialog, openPodcastDialog } = useCreateDialogs()
@@ -133,7 +164,7 @@ export function AppSidebar() {
         >
           {isCollapsed ? (
             <div className="relative flex items-center justify-center w-full">
-              <LogoPebbles className="flex-col gap-[3px] transition-opacity group-hover:opacity-0" />
+              <LogoMark className="transition-opacity group-hover:opacity-0" />
               <Button
                 variant="ghost"
                 size="sm"
@@ -146,8 +177,8 @@ export function AppSidebar() {
           ) : (
             <>
               <div className="flex items-center gap-2.5">
-                <LogoPebbles />
-                <span className="font-display text-sm font-bold tracking-tight text-sidebar-foreground">
+                <LogoMark />
+                <span className="font-display text-lg font-semibold leading-none text-sidebar-foreground">
                   {t('common.appName')}
                 </span>
               </div>
@@ -260,7 +291,7 @@ export function AppSidebar() {
                 )}
 
                 {section.items.map((item) => {
-                  const isActive = pathname?.startsWith(item.href) || false
+                  const isActive = item.href === activeHref
                   const button = (
                     <Button
                       variant="ghost"

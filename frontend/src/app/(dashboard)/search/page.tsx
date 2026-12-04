@@ -236,11 +236,11 @@ export default function SearchPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
                       <Button
                         onClick={handleAsk}
                         disabled={ask.isStreaming || !askQuestion.trim()}
-                        className="w-full"
+                        className="w-full sm:w-auto sm:min-w-32"
                       >
                         {ask.isStreaming ? (
                           <>
@@ -256,7 +256,7 @@ export default function SearchPage() {
                         <Button
                           variant="outline"
                           onClick={() => setShowSaveDialog(true)}
-                          className="w-full"
+                          className="w-full sm:w-auto"
                         >
                           <Save className="h-4 w-4 mr-2" />
                           {t('searchPage.saveToNotebooks')}

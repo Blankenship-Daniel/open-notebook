@@ -398,7 +398,7 @@ export default function SourcesPage() {
                         aria-hidden
                         className={cn('h-2 w-2 shrink-0 rounded-full', getSourceTypeDotClass(source))}
                       />
-                      <span className="text-xs font-semiboldr text-muted-foreground">
+                      <span className="text-xs font-semibold text-muted-foreground">
                         {getSourceType(source)}
                       </span>
                     </div>
@@ -415,13 +415,13 @@ export default function SourcesPage() {
                       )}
                     </div>
                   </td>
-                  <td className="h-12 px-4 text-muted-foreground text-sm hidden sm:table-cell">
+                  <td className="h-12 px-4 text-muted-foreground text-sm whitespace-nowrap hidden sm:table-cell">
                     {formatDistanceToNow(new Date(source.created), { 
                       addSuffix: true,
                       locale: getDateLocale(language)
                     })}
                   </td>
-                  <td className="h-12 px-4 text-muted-foreground text-sm hidden sm:table-cell">
+                  <td className="h-12 px-4 text-muted-foreground text-sm whitespace-nowrap hidden sm:table-cell">
                     {formatDistanceToNow(new Date(source.updated), {
                       addSuffix: true,
                       locale: getDateLocale(language)

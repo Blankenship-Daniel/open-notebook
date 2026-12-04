@@ -43,8 +43,9 @@ const TYPE_COLOR_FALLBACK = 'bg-muted text-muted-foreground'
 const TYPE_LABELS: Record<ModelType, string> = {
   language: 'Language',
   embedding: 'Embedding',
-  text_to_speech: 'TTS',
-  speech_to_text: 'STT',
+  // plain words, not the acronyms: what the model does for the person
+  text_to_speech: 'Speech',
+  speech_to_text: 'Transcription',
 }
 
 export function getTypeIcon(type: string): React.ReactNode {
