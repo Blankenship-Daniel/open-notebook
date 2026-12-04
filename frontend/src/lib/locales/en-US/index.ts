@@ -1008,6 +1008,7 @@ export const enUS = {
     stop: "Stop",
     thinking: "Thinking",
     agentFailed: "The agent couldn't finish",
+    timedOut: "The agent went quiet for too long, so the request was stopped. Try again, or ask for something smaller.",
     scopeAll: "All notebooks",
     scopeSome: "Notebooks: {{count}}",
     scopeTitle: "Notebooks the agent can use",

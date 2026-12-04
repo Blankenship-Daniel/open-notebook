@@ -1012,6 +1012,7 @@ export const deDE = {
     stop: "Stopp",
     thinking: "Denkt nach",
     agentFailed: "Der Agent konnte nicht fertig werden",
+    timedOut: "Der Agent hat zu lange nicht geantwortet, daher wurde die Anfrage abgebrochen. Versuche es mit einer kleineren Aufgabe erneut.",
     scopeAll: "Alle Notizbücher",
     scopeSome: "Notizbücher: {{count}}",
     scopeTitle: "Notizbücher, die der Agent nutzen kann",

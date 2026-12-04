@@ -1009,6 +1009,7 @@ export const zhTW = {
     stop: "停止",
     thinking: "思考中",
     agentFailed: "代理未能完成",
+    timedOut: "代理長時間沒有回應，請求已停止。請重試，或提出較小的需求。",
     scopeAll: "所有筆記本",
     scopeSome: "筆記本：{{count}}",
     scopeTitle: "代理可使用的筆記本",

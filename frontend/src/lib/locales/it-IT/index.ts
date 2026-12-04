@@ -1009,6 +1009,7 @@ export const itIT = {
     stop: "Ferma",
     thinking: "Sta pensando",
     agentFailed: "L'agente non è riuscito a completare",
+    timedOut: "L'agente è rimasto in silenzio troppo a lungo, quindi la richiesta è stata interrotta. Riprova o chiedi qualcosa di più piccolo.",
     scopeAll: "Tutti i notebook",
     scopeSome: "Notebook: {{count}}",
     scopeTitle: "Notebook utilizzabili dall'agente",

@@ -238,8 +238,11 @@ export function usePlaygroundChat(onPane?: (pane: PlaygroundPane, op: 'created' 
     idleRef.current = setTimeout(() => {
       abortRef.current?.abort()
       finish()
+      // The server sends keepalives while the model works, so silence this long
+      // means the stream is truly stuck: say so instead of just dropping the spinner.
+      toast.error(t('playground.agentFailed'), { description: t('playground.timedOut') })
     }, ms)
-  }, [finish])
+  }, [finish, t])
 
   const stop = useCallback(() => {
     abortRef.current?.abort()

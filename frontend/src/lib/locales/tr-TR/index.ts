@@ -1009,6 +1009,7 @@ export const trTR = {
     stop: "Durdur",
     thinking: "Düşünüyor",
     agentFailed: "Ajan işlemi tamamlayamadı",
+    timedOut: "Ajan çok uzun süre yanıt vermediği için istek durduruldu. Yeniden deneyin veya daha küçük bir şey isteyin.",
     scopeAll: "Tüm defterler",
     scopeSome: "Defterler: {{count}}",
     scopeTitle: "Ajanın kullanabileceği defterler",

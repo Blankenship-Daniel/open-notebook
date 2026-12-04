@@ -1009,6 +1009,7 @@ export const zhCN = {
     stop: "停止",
     thinking: "思考中",
     agentFailed: "智能体未能完成",
+    timedOut: "智能体长时间没有响应，请求已停止。请重试，或提出更小的需求。",
     scopeAll: "所有笔记本",
     scopeSome: "笔记本：{{count}}",
     scopeTitle: "智能体可使用的笔记本",

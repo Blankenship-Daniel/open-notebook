@@ -1009,6 +1009,7 @@ export const frFR = {
     stop: "Arrêter",
     thinking: "Réflexion en cours",
     agentFailed: "L'agent n'a pas pu terminer",
+    timedOut: "L'agent est resté trop longtemps sans répondre, la demande a donc été arrêtée. Réessayez ou demandez quelque chose de plus petit.",
     scopeAll: "Tous les carnets",
     scopeSome: "Carnets : {{count}}",
     scopeTitle: "Carnets que l'agent peut utiliser",

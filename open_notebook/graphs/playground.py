@@ -55,6 +55,7 @@ HISTORY_TURNS = 12
 # Output room for one model call: a whole artifact is written in a single
 # tool call. Provider defaults are far too small (Esperanto gives Google 850).
 AGENT_MAX_TOKENS = 16_384
+READABLE_PREFIXES = ("source:", "note:")
 # A local model also needs a bigger context than Ollama's 8k default.
 OLLAMA_NUM_CTX = 32_768
 # finish/done reasons that mean the reply was cut off at the output limit.
@@ -87,6 +88,10 @@ class Scope:
         self._notes = {str(n) for n in notes or []}
 
     async def has(self, item_id: str) -> bool:
+        # Tools read only sources and notes: never hand another table's
+        # record to them, even when every notebook is in scope.
+        if not item_id.startswith(READABLE_PREFIXES):
+            return False
         if self.everything:
             return True
         await self._load()
@@ -325,9 +330,29 @@ def history_messages(messages: List[Dict[str, Any]]) -> List[BaseMessage]:
     return out
 
 
-async def provision_agent_model(board: PlaygroundBoard, prompt: str):
+def rejects_max_tokens(error: Exception) -> bool:
+    """True when a provider refused the call because of the output-token cap
+    (a model whose limit is below AGENT_MAX_TOKENS)."""
+    text = str(error).lower()
+    return any(
+        k in text
+        for k in (
+            "max_tokens",
+            "max_output_tokens",
+            "max_completion_tokens",
+            "maxoutputtokens",
+        )
+    ) or (
+        "token" in text
+        and any(k in text for k in ("maximum", "exceed", "too large", "limit"))
+    )
+
+
+async def provision_agent_model(
+    board: PlaygroundBoard, prompt: str, cap_output: bool = True
+):
     model_id = board.model_override or None
-    kwargs: Dict[str, Any] = {"max_tokens": AGENT_MAX_TOKENS}
+    kwargs: Dict[str, Any] = {"max_tokens": AGENT_MAX_TOKENS} if cap_output else {}
     record_id = model_id
     if not record_id:
         defaults = await model_manager.get_defaults()
@@ -369,6 +394,7 @@ async def run_playground_agent(
     yield {"type": "status", "label": "Thinking"}
     model = await provision_agent_model(board, system)
     llm = model.bind_tools(tools)
+    capped = True
     # The router stores this turn before the agent runs; leave it out of the
     # history so the model does not see the same question twice.
     past = list(board.messages)
@@ -382,7 +408,18 @@ async def run_playground_agent(
 
     reply = ""
     for _ in range(MAX_STEPS):
-        ai = await llm.ainvoke(msgs)
+        try:
+            ai = await llm.ainvoke(msgs)
+        except Exception as e:
+            # Some models cap output below AGENT_MAX_TOKENS and reject the
+            # request outright: retry once with the provider's own default.
+            if not capped or not rejects_max_tokens(e):
+                raise
+            logger.info(f"Playground model rejected max_tokens; retrying uncapped: {e}")
+            capped = False
+            model = await provision_agent_model(board, system, cap_output=False)
+            llm = model.bind_tools(tools)
+            ai = await llm.ainvoke(msgs)
         msgs.append(ai)
         calls = getattr(ai, "tool_calls", None) or []
         if not calls:

@@ -1009,6 +1009,7 @@ export const ptBR = {
     stop: "Parar",
     thinking: "Pensando",
     agentFailed: "O agente não conseguiu concluir",
+    timedOut: "O agente ficou tempo demais sem responder, então a solicitação foi interrompida. Tente de novo ou peça algo menor.",
     scopeAll: "Todos os cadernos",
     scopeSome: "Cadernos: {{count}}",
     scopeTitle: "Cadernos que o agente pode usar",

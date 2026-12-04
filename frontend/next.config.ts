@@ -58,6 +58,8 @@ const nextConfig: NextConfig = {
               "media-src 'self' data: blob:",
               "worker-src 'self' blob:",
               "connect-src data: blob:",
+              // CSP does not cover WebRTC ICE (STUN hostnames leak data via DNS); block it.
+              "webrtc 'block'",
               "form-action 'none'",
               "base-uri 'none'",
               "frame-ancestors 'self'",

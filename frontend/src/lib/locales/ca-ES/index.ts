@@ -1009,6 +1009,7 @@ export const caES = {
     stop: "Atura",
     thinking: "Pensant",
     agentFailed: "L'agent no ha pogut acabar",
+    timedOut: "L'agent ha estat massa temps sense respondre i s'ha aturat la petició. Torna-ho a provar demanant alguna cosa més petita.",
     scopeAll: "Totes les llibretes",
     scopeSome: "Llibretes: {{count}}",
     scopeTitle: "Llibretes que l'agent pot utilitzar",

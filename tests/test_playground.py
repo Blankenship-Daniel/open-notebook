@@ -257,6 +257,91 @@ class TestOutputLimit:
         assert prov.call_args.kwargs["num_ctx"] == agent.OLLAMA_NUM_CTX
 
 
+class _RejectOnceLLM(_FakeLLM):
+    """Raises `error` on the first call, then plays back the script."""
+
+    def __init__(self, error: Exception, script: List[AIMessage]):
+        super().__init__(script)
+        self.error: Exception | None = error
+
+    async def ainvoke(self, msgs):
+        if self.error is not None:
+            err, self.error = self.error, None
+            raise err
+        return await super().ainvoke(msgs)
+
+
+class TestOutputCapFallback:
+    @pytest.mark.asyncio
+    async def test_retries_uncapped_when_the_cap_is_rejected(self):
+        from open_notebook.graphs import playground as agent
+
+        llm = _RejectOnceLLM(
+            RuntimeError("max_tokens: 16384 > 8192, which is the maximum allowed"),
+            [AIMessage(content="done")],
+        )
+        prov = AsyncMock(return_value=llm)
+        with (
+            patch.object(agent, "provision_agent_model", prov),
+            patch.object(
+                agent, "load_scope", AsyncMock(return_value=agent.Scope([], True))
+            ),
+            patch.object(PlaygroundBoard, "get_panes", AsyncMock(return_value=[])),
+        ):
+            events = [e async for e in agent.run_playground_agent(_board(), "hi")]
+        assert events[-1]["content"] == "done"
+        assert prov.await_args_list[-1].kwargs == {"cap_output": False}
+
+    @pytest.mark.asyncio
+    async def test_other_errors_are_not_retried(self):
+        llm = _RejectOnceLLM(RuntimeError("connection refused"), [])
+        with pytest.raises(RuntimeError, match="connection refused"):
+            await _run(_board(), llm)
+
+    def test_uncapped_provisioning_sends_no_max_tokens(self):
+        from open_notebook.graphs import playground as agent
+
+        assert agent.rejects_max_tokens(RuntimeError("max_output_tokens too high"))
+        assert not agent.rejects_max_tokens(RuntimeError("rate limited"))
+
+
+class TestKeepalive:
+    @pytest.mark.asyncio
+    async def test_idle_gaps_yield_keepalives_and_events_pass_through(self):
+        import asyncio
+
+        from api.routers.playground import _with_keepalive
+
+        async def slow():
+            await asyncio.sleep(0.05)
+            yield {"type": "message"}
+
+        out = [e async for e in _with_keepalive(slow(), 0.01)]
+        assert out[-1] == {"type": "message"}
+        assert None in out[:-1]
+
+    @pytest.mark.asyncio
+    async def test_closing_early_closes_the_agent(self):
+        import asyncio
+
+        from api.routers.playground import _with_keepalive
+
+        closed = []
+
+        async def forever():
+            try:
+                while True:
+                    await asyncio.sleep(1)
+                    yield {"type": "status"}
+            finally:
+                closed.append(True)
+
+        gen = _with_keepalive(forever(), 0.01)
+        assert await gen.__anext__() is None
+        await gen.aclose()
+        assert closed == [True]
+
+
 class TestScope:
     @pytest.mark.asyncio
     async def test_restricted_scope_only_has_its_members(self):
@@ -281,6 +366,14 @@ class TestScope:
         from open_notebook.graphs import playground as agent
 
         assert await agent.Scope([], everything=True).has("source:any")
+        assert await agent.Scope([], everything=True).has("note:any")
+
+    @pytest.mark.asyncio
+    async def test_scope_never_has_other_tables(self):
+        from open_notebook.graphs import playground as agent
+
+        assert not await agent.Scope([], everything=True).has("credential:x")
+        assert not await agent.Scope([], everything=True).has("playground_board:b")
 
 
 @pytest.fixture

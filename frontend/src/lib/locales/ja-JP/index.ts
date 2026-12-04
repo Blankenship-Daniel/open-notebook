@@ -1009,6 +1009,7 @@ export const jaJP = {
     stop: "停止",
     thinking: "考え中",
     agentFailed: "エージェントが処理を完了できませんでした",
+    timedOut: "エージェントの応答が長時間なかったため、リクエストを停止しました。もう一度試すか、より小さな依頼にしてください。",
     scopeAll: "すべてのノートブック",
     scopeSome: "ノートブック: {{count}}",
     scopeTitle: "エージェントが使用できるノートブック",

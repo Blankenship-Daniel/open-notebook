@@ -1009,6 +1009,7 @@ export const plPL = {
     stop: "Zatrzymaj",
     thinking: "Myślę",
     agentFailed: "Agent nie mógł zakończyć działania",
+    timedOut: "Agent zbyt długo nie odpowiadał, więc żądanie zostało przerwane. Spróbuj ponownie lub poproś o coś mniejszego.",
     scopeAll: "Wszystkie notatniki",
     scopeSome: "Notatniki: {{count}}",
     scopeTitle: "Notatniki, których agent może używać",

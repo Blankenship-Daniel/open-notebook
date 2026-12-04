@@ -1,5 +1,6 @@
 """Playground: boards, the panes on them, and the agent that builds them."""
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Any, AsyncGenerator, Dict, List, Optional
@@ -216,6 +217,42 @@ def _sse(event: Dict[str, Any]) -> str:
     return f"data: {json.dumps(event, default=str)}\n\n"
 
 
+# A model call can run for minutes with nothing to send. An SSE comment every
+# KEEPALIVE_SECONDS keeps the stream from looking idle to the Next.js proxy and
+# the browser watchdog, which would otherwise cut it off.
+KEEPALIVE_SECONDS = 15.0
+KEEPALIVE = ": keepalive\n\n"
+
+
+async def _with_keepalive(
+    events: AsyncGenerator[Dict[str, Any], None], interval: float
+) -> AsyncGenerator[Optional[Dict[str, Any]], None]:
+    """Yield each event from `events`, and None after every `interval` seconds
+    without one."""
+    pending: Optional[asyncio.Task] = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(events.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield None
+                continue
+            try:
+                event = pending.result()
+            except StopAsyncIteration:
+                return
+            finally:
+                pending = None
+            yield event
+    finally:
+        if pending is not None:
+            pending.cancel()
+            # Let the cancelled step unwind before closing the generator it is running in.
+            await asyncio.gather(pending, return_exceptions=True)
+        await events.aclose()
+
+
 async def stream_playground_chat(
     board: PlaygroundBoard, message: str
 ) -> AsyncGenerator[str, None]:
@@ -223,7 +260,12 @@ async def stream_playground_chat(
     # The user's turn is kept even if the agent then fails, so it stays in the thread.
     await board.append_messages([{"role": "user", "content": message, "at": now}])
     try:
-        async for event in run_playground_agent(board, message):
+        async for event in _with_keepalive(
+            run_playground_agent(board, message), KEEPALIVE_SECONDS
+        ):
+            if event is None:
+                yield KEEPALIVE
+                continue
             if event["type"] == "message":
                 await board.append_messages(
                     [

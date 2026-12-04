@@ -1010,6 +1010,7 @@ export const esES = {
     stop: "Detener",
     thinking: "Pensando",
     agentFailed: "El agente no pudo terminar",
+    timedOut: "El agente estuvo demasiado tiempo sin responder y se detuvo la solicitud. Inténtalo de nuevo o pide algo más pequeño.",
     scopeAll: "Todos los cuadernos",
     scopeSome: "Cuadernos: {{count}}",
     scopeTitle: "Cuadernos que el agente puede usar",
