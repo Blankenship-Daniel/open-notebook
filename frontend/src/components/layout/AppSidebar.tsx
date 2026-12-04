@@ -67,7 +67,7 @@ const getNavigation = (t: TFunction) => [
   {
     title: t('navigation.manage'),
     items: [
-      { name: t('navigation.models'), href: '/settings/api-keys', icon: Bot },
+      { name: t('navigation.models'), href: '/settings/models', icon: Bot },
       { name: t('navigation.transformations'), href: '/transformations', icon: Shuffle },
       { name: t('navigation.settings'), href: '/settings', icon: Settings },
       { name: t('navigation.advanced'), href: '/advanced', icon: Wrench },
@@ -121,15 +121,18 @@ export function AppSidebar() {
   const { t } = useTranslation()
   const navigation = getNavigation(t)
   const pathname = usePathname()
-  // One link is the page you are on: the one whose address is the longest match for the path.
-  // A plain startsWith marks Settings too on /settings/api-keys, which Models links to.
-  const activeHref = navigation
-    .flatMap((section) => section.items.map((item) => item.href as string))
-    .filter((href) => pathname === href || pathname?.startsWith(`${href}/`))
-    .sort((a, b) => b.length - a.length)[0]
   const { logout } = useAuth()
   const { isCollapsed, toggleCollapse } = useSidebarStore()
   const { openSourceDialog, openNotebookDialog, openPodcastDialog } = useCreateDialogs()
+
+  // The active item is the longest href that prefixes the current path.
+  // Longest-wins keeps `/settings` from also highlighting on `/settings/models`
+  // (the Models page is a URL child of the Settings page but a distinct item).
+  const activeHref = navigation
+    .map((section) => section.items)
+    .flat()
+    .filter((item) => pathname === item.href || pathname?.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href
 
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
 
@@ -409,7 +412,7 @@ export function AppSidebar() {
           ) : (
             <Button
               variant="outline"
-              className="w-full justify-start gap-3 sidebar-menu-item"
+              className="w-full justify-start gap-2 sidebar-menu-item"
               onClick={logout}
               aria-label={t('common.signOut')}
              >

@@ -23,13 +23,21 @@ export function downloadTextFile(
 ): void {
   const blob = new Blob([text], { type: mime })
   const blobUrl = window.URL.createObjectURL(blob)
+  downloadUrlAs(filename, blobUrl)
+  window.URL.revokeObjectURL(blobUrl)
+}
+
+/**
+ * Trigger a browser download of `url` under `filename`. The name is only
+ * honoured for same-origin, blob: and data: URLs; the caller owns the URL.
+ */
+export function downloadUrlAs(filename: string, url: string): void {
   const link = document.createElement('a')
-  link.href = blobUrl
+  link.href = url
   link.download = filename
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
-  window.URL.revokeObjectURL(blobUrl)
 }
 
 /**

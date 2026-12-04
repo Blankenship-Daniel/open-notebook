@@ -13,7 +13,7 @@ from open_notebook.database import async_migrate as am
 
 def test_discovers_paired_migrations_in_numeric_order():
     ups, downs = am.discover_migrations()
-    assert len(ups) == len(downs) == 24
+    assert len(ups) == len(downs) == 29
     assert [p.name for p in ups[:3]] == ["1.surrealql", "2.surrealql", "3.surrealql"]
     assert ups[9].name == "10.surrealql"  # numeric, not lexicographic
     assert all(d.name == f"{i}_down.surrealql" for i, d in enumerate(downs, 1))
@@ -22,8 +22,8 @@ def test_discovers_paired_migrations_in_numeric_order():
 def test_manager_loads_all_migrations_regardless_of_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     manager = am.AsyncMigrationManager()
-    assert len(manager.up_migrations) == 24
-    assert len(manager.down_migrations) == 24
+    assert len(manager.up_migrations) == 29
+    assert len(manager.down_migrations) == 29
     assert all(m.sql.strip() for m in manager.up_migrations)
 
 

@@ -5,14 +5,13 @@ Validation for the ``content_state`` dict that drives source ingestion.
 (``file_path``), a remote URL (``url``) or inline text (``content``), plus the
 ``delete_source`` flag that removes the uploaded file after extraction.
 
-Every entry point that can reach the graph - the sources router, the retry
-endpoint and the ``process_source`` background command itself - must run its
-input through :func:`validate_content_state`, so the LFI/SSRF guards cannot be
-bypassed by submitting the job through a different door (see the generic
-``POST /api/commands/jobs`` endpoint).
+The sources router runs API input through :func:`validate_content_state`
+(shape, path containment, SSRF) before a job is queued. The graph itself
+re-applies the path-containment and SSRF guards at the point of extraction
+(``open_notebook.graphs.source.validate_content_state``), which covers every
+other entry point (retries, sync processing, the background command).
 
-Raises ``ValueError`` on any violation. ``ValueError`` is in the command retry
-``stop_on`` list, so a rejected job fails immediately instead of retrying.
+Raises ``ValueError`` on any violation.
 """
 
 import os

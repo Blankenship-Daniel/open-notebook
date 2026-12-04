@@ -6,6 +6,7 @@ allowing tests to import from the api and open_notebook modules.
 
 The developer's ``.env`` is deliberately NOT loaded here: tests must not
 depend on (or leak) real local secrets, database hosts or provider keys.
+For the same reason ``SURREAL_URL`` is pinned to a closed local port.
 Tests that need a specific environment set it explicitly with
 ``monkeypatch.setenv``.
 """
@@ -21,6 +22,15 @@ os.environ["OPEN_NOTEBOOK_PASSWORD"] = ""
 # A stray *_FILE from the shell would make the middleware fail closed and
 # break every API test.
 os.environ.pop("OPEN_NOTEBOOK_PASSWORD_FILE", None)
+
+# The suite must never reach a real SurrealDB: with nothing set, the
+# repository defaults to ws://localhost:8000 with root/root, which is exactly
+# where a local deployment listens. Point it at a closed local port so any
+# database access a test forgot to mock fails fast instead of reading (or
+# writing) live data. Tests of the URL helpers set these with monkeypatch.
+os.environ["SURREAL_URL"] = "ws://127.0.0.1:1/rpc"
+for _var in ("SURREAL_ADDRESS", "SURREAL_PORT"):
+    os.environ.pop(_var, None)
 
 # Add the project root to the Python path
 project_root = Path(__file__).parent.parent

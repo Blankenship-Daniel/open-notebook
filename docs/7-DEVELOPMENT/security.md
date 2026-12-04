@@ -145,14 +145,14 @@ Never pass user-provided file paths directly to file reading or content extracti
 Open Notebook currently uses simple password-based middleware (`PasswordAuthMiddleware`). This is suitable for single-user self-hosted deployments but should be hardened for production:
 
 - Set `OPEN_NOTEBOOK_PASSWORD` explicitly - there is no hardcoded default password; if it's unset, auth is fully disabled (all requests pass through unchecked)
-- Set `OPEN_NOTEBOOK_ENCRYPTION_KEY` to a long random value (there is no default — the API refuses to start without it once credentials exist)
-- With a password configured, the interactive docs (`/docs`, `/redoc`, `/openapi.json`) are disabled, wrong passwords are logged with the client IP and throttled per IP with exponential backoff (429 + `Retry-After`)
-- `OPEN_NOTEBOOK_PASSWORD_FILE` / `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` fail closed: a missing, unreadable or empty secret file rejects every request / aborts startup rather than degrading to "no auth"
+- Set a strong encryption key (`OPEN_NOTEBOOK_ENCRYPTION_KEY`). There is no default: credential storage is unavailable until it is set, and the API refuses to start without it once credentials exist in the database
+- With a password configured, the interactive docs (`/docs`, `/redoc`, `/openapi.json`) are disabled, and wrong passwords are logged with the client IP and throttled per IP with exponential backoff (429 + `Retry-After`; `api/auth.py`)
+- `OPEN_NOTEBOOK_PASSWORD_FILE` / `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` fail closed: a set but missing, unreadable or empty file raises `ConfigurationError` (every request gets 503 / startup aborts) with no fallback to the plain variable
 - Consider deploying behind a reverse proxy with proper authentication (OAuth, OIDC)
 
 ### CORS
 
-The default CORS configuration allows all origins (`allow_origins=["*"]`). `allow_credentials` is tied to that: `False` for the default wildcard (avoids Starlette reflecting any Origin alongside credentials), automatically `True` once `CORS_ORIGINS` is explicitly scoped to specific origins. For production deployments, still restrict `CORS_ORIGINS` to only the frontend URL.
+With `CORS_ORIGINS` unset, the default depends on `OPEN_NOTEBOOK_PASSWORD`. Without a password (auth disabled) only localhost origins and origins whose host name equals the request's `Host` are allowed (`SameHostCORSMiddleware` in `api/cors.py`), so pages from other sites can't read an unauthenticated API's answers through the user's browser while the UI keeps working from the LAN or a VPS. Other pages on the same host name (any port) are allowed, and DNS rebinding is not covered. This is not authentication: simple cross-site requests still reach the API ([ADR-014](decisions/ADR-014-same-host-cors-without-password.md)). With a password, the default allows all origins (`allow_origins=["*"]`). `allow_credentials` is `False` for both defaults (avoids Starlette reflecting any Origin alongside credentials) and becomes `True` only once `CORS_ORIGINS` is explicitly scoped to specific origins. An explicit `CORS_ORIGINS`, including `*`, always wins. For production deployments, still restrict `CORS_ORIGINS` to only the frontend URL.
 
 ---
 
@@ -162,9 +162,10 @@ The default CORS configuration allows all origins (`allow_origins=["*"]`). `allo
 
 `OPEN_NOTEBOOK_ENCRYPTION_KEY` is used to encrypt API keys stored in SurrealDB. In production:
 
-- Set a strong, unique key — there is no default. The Fernet key is derived with `hashlib.scrypt` (n=2^15, r=8, p=1) plus a fixed application salt (`open_notebook/utils/encryption.py`); tokens carry a `v2:` prefix. Un-prefixed tokens from older releases (unsalted SHA-256 derivation) still decrypt and are upgraded on re-save
+- Set a strong, unique, high-entropy key (not a short word, a reused password, or the `change-me-to-a-secret-string` placeholder from the example compose file). The key is stretched with PBKDF2-HMAC-SHA256 (600k iterations), which slows brute force but cannot save a guessable passphrase — entropy is the actual security. Values are written as `pbkdf2v1:`; this fork's older `v2:` (scrypt) values and legacy unprefixed Fernet values still decrypt. Nothing is upgraded at startup: `POST /api/credentials/migrate-encryption` rewrites them.
 - Use Docker secrets via `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE` when possible
 - Never log or expose this value
+- After upgrading, run the one-shot `POST /api/credentials/migrate-encryption` pass to rewrite pre-existing keys into the versioned format. Back up the database first: the new format is forward-breaking — versions predating the migration cannot read it (see CHANGELOG).
 
 ### Environment variables
 

@@ -2,14 +2,14 @@
 ON-01: the LFI/SSRF guards for source ingestion must apply on every entry
 point, not only in the sources router.
 
-- ``validate_content_state`` (open_notebook/utils/content_state.py) is the
-  single implementation: file_path must be inside UPLOADS_FOLDER, url must
-  pass validate_url, delete_source needs a contained file_path, unknown keys
-  are rejected.
-- ``process_source_command`` runs it before touching the database, raising
-  ValueError (in the command's ``stop_on``) so a hostile job fails at once.
-- ``POST /api/commands/jobs`` only dispatches an explicit allowlist and
-  refuses ``process_source`` / ``run_transformation``.
+- ``validate_content_state`` (open_notebook/utils/content_state.py) is what
+  the sources router applies to API input: file_path must be inside
+  UPLOADS_FOLDER, url must pass validate_url, delete_source needs a contained
+  file_path, unknown keys are rejected.
+- ``process_source_command`` relies on the guard inside the source graph
+  (open_notebook/graphs/source.py), which rejects a hostile job with
+  ValueError (in the command's ``stop_on``) before any file is read.
+- ``POST /api/commands/jobs`` (generic submission) is gone.
 - ``GET /api/commands/registry/debug`` is gone.
 """
 
@@ -136,19 +136,27 @@ class TestValidateContentState:
             await validate_content_state({"content": 42})
 
 
-class TestProcessSourceCommandValidatesFirst:
+class TestProcessSourceCommandRejectsHostileInput:
     @pytest.mark.asyncio
-    async def test_hostile_file_path_fails_before_any_db_access(self, uploads):
+    async def test_hostile_file_path_fails_without_reading_the_file(self, uploads):
+        from types import SimpleNamespace
+
         from commands.source_commands import (
             SourceProcessingInput,
             process_source_command,
         )
 
+        source = SimpleNamespace(id="source:abc", command=None, save=AsyncMock())
         with (
-            patch("commands.source_commands.Source.get", new=AsyncMock()) as src_get,
             patch(
-                "commands.source_commands.Transformation.get", new=AsyncMock()
-            ) as tr_get,
+                "commands.source_commands.Source.get",
+                new=AsyncMock(return_value=source),
+            ),
+            patch("commands.source_commands.repo_query", new=AsyncMock()),
+            patch(
+                "open_notebook.graphs.source.extract_content", new=AsyncMock()
+            ) as extract,
+            patch("open_notebook.graphs.source.os.unlink") as unlink,
         ):
             with pytest.raises(ValueError, match="uploads directory"):
                 await process_source_command(
@@ -163,8 +171,8 @@ class TestProcessSourceCommandValidatesFirst:
                         embed=False,
                     )
                 )
-        src_get.assert_not_awaited()
-        tr_get.assert_not_awaited()
+        extract.assert_not_awaited()
+        unlink.assert_not_called()
 
     def test_value_error_is_in_stop_on(self):
         from surreal_commands import registry
@@ -178,62 +186,13 @@ class TestProcessSourceCommandValidatesFirst:
         assert {ValueError, NotFoundError, InvalidInputError} <= stop_on
 
 
-class TestGenericJobEndpointAllowlist:
-    def _post(self, client, command, payload=None):
-        return client.post(
-            "/api/commands/jobs",
-            json={"app": "open_notebook", "command": command, "input": payload or {}},
-        )
-
-    @pytest.mark.parametrize("command", ["process_source", "run_transformation"])
-    def test_dedicated_endpoint_commands_are_rejected(self, client, command):
-        with patch(
-            "api.routers.commands.CommandService.submit_command_job",
-            new=AsyncMock(return_value="command:x"),
-        ) as submit:
-            response = self._post(
-                client,
-                command,
-                {
-                    "source_id": "source:x",
-                    "content_state": {
-                        "file_path": "/etc/hostname",
-                        "delete_source": True,
-                    },
-                    "notebook_ids": [],
-                    "transformations": [],
-                    "embed": False,
-                },
-            )
-        assert response.status_code == 400
-        assert "/api/sources" in response.json()["detail"]
-        submit.assert_not_awaited()
-
-    def test_unknown_command_is_rejected(self, client):
-        with patch(
-            "api.routers.commands.CommandService.submit_command_job",
-            new=AsyncMock(return_value="command:x"),
-        ) as submit:
-            response = self._post(client, "drop_everything")
-        assert response.status_code == 400
-        submit.assert_not_awaited()
-
-    def test_unknown_app_is_rejected(self, client):
+class TestGenericJobEndpoint:
+    def test_generic_submission_endpoint_is_gone(self, client):
         response = client.post(
             "/api/commands/jobs",
-            json={"app": "other", "command": "generate_podcast", "input": {}},
+            json={"app": "open_notebook", "command": "generate_podcast", "input": {}},
         )
-        assert response.status_code == 400
-
-    def test_allowlisted_command_is_submitted(self, client):
-        with patch(
-            "api.routers.commands.CommandService.submit_command_job",
-            new=AsyncMock(return_value="command:123"),
-        ) as submit:
-            response = self._post(client, "generate_podcast", {"episode_name": "x"})
-        assert response.status_code == 200
-        assert response.json()["job_id"] == "command:123"
-        submit.assert_awaited_once()
+        assert response.status_code == 405
 
     def test_debug_registry_endpoint_is_gone(self, client):
         assert client.get("/api/commands/registry/debug").status_code == 404

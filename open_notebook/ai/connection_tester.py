@@ -9,6 +9,7 @@ configurations end-to-end.
 import io
 import json
 import os
+import re
 import struct
 from typing import Dict, Optional, Tuple
 
@@ -23,6 +24,7 @@ from esperanto.common_types import ChatCompletion
 from loguru import logger
 
 from open_notebook.ai.provider_registry import PROVIDERS
+from open_notebook.utils.ssl_config import httpx_verify_setting
 from open_notebook.utils.url_validation import prepare_pinned_http_target
 
 
@@ -98,7 +100,7 @@ async def _test_azure_connection(
     test_endpoint = endpoint or os.environ.get("AZURE_OPENAI_ENDPOINT")
     test_api_key = api_key or os.environ.get("AZURE_OPENAI_API_KEY")
     test_api_version = api_version or os.environ.get(
-        "AZURE_OPENAI_API_VERSION", "2024-10-21"
+        "AZURE_OPENAI_API_VERSION", PROVIDERS["azure"].default_api_version
     )
 
     if not test_endpoint:
@@ -115,7 +117,9 @@ async def _test_azure_connection(
         target = await prepare_pinned_http_target(models_url, "azure")
         headers = dict(target.headers)
         headers["api-key"] = test_api_key
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            timeout=10.0, verify=httpx_verify_setting()
+        ) as client:
             response = await client.get(
                 target.url,
                 headers=headers,
@@ -158,7 +162,9 @@ async def _test_ollama_connection(base_url: str) -> Tuple[bool, str]:
         target = await prepare_pinned_http_target(
             f"{base_url.rstrip('/')}/api/tags", "ollama"
         )
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            timeout=10.0, verify=httpx_verify_setting()
+        ) as client:
             # Try /api/tags endpoint (standard Ollama)
             response = await client.get(
                 target.url,
@@ -212,7 +218,9 @@ async def _test_openai_compatible_connection(
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            timeout=10.0, verify=httpx_verify_setting()
+        ) as client:
             # Try /models endpoint (standard OpenAI-compatible)
             response = await client.get(
                 target.url,
@@ -268,7 +276,9 @@ async def _test_anthropic_compatible_connection(
         if api_key:
             headers["x-api-key"] = api_key
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(
+            timeout=10.0, verify=httpx_verify_setting()
+        ) as client:
             response = await client.get(
                 target.url,
                 headers=headers,
@@ -379,6 +389,13 @@ def _get_test_audio() -> io.BytesIO:
         return _generate_test_wav()
 
 
+def _contains_http_status(error_msg: str, code: int) -> bool:
+    """True when ``code`` appears as a standalone HTTP status, not as digits
+    inside a model id date (e.g. ``claude-3-haiku-20240307`` contains ``403``).
+    """
+    return re.search(rf"(?<!\d){code}(?!\d)", error_msg) is not None
+
+
 def _connection_failure_reason(error_msg: str) -> Optional[str]:
     """Classify whether an error means the provider is genuinely unreachable
     or the credentials are rejected.
@@ -394,9 +411,9 @@ def _connection_failure_reason(error_msg: str) -> Optional[str]:
     """
     lower = error_msg.lower()
 
-    if "401" in error_msg or "unauthorized" in lower:
+    if _contains_http_status(error_msg, 401) or "unauthorized" in lower:
         return "Invalid API key"
-    if "403" in error_msg or "forbidden" in lower:
+    if _contains_http_status(error_msg, 403) or "forbidden" in lower:
         return "API key lacks required permissions"
     if "timeout" in lower or "timed out" in lower:
         return "Connection timed out - check network/endpoint"
@@ -419,7 +436,7 @@ def _is_rate_limit(error_msg: str) -> bool:
     lower = error_msg.lower()
     return (
         ("rate" in lower and "limit" in lower)
-        or "429" in error_msg
+        or _contains_http_status(error_msg, 429)
         or "quota" in lower
         or "resource has been exhausted" in lower
         or "resource exhausted" in lower
@@ -440,7 +457,7 @@ def _normalize_error_message(error_msg: str) -> Tuple[bool, str]:
     if _is_rate_limit(error_msg):
         return True, "Rate limited - but connection works"
     lower = error_msg.lower()
-    if "not found" in lower and "model" in lower:
+    if ("not found" in lower or "not_found" in lower) and "model" in lower:
         return False, "Model not found on this provider"
 
     return False, error_msg
@@ -453,6 +470,7 @@ def _normalize_error_message(error_msg: str) -> Tuple[bool, str]:
 # model, never a user-supplied base URL.
 _MODEL_UNAVAILABLE_MARKERS = (
     "not found",
+    "not_found",
     "not supported",
     "does not exist",
     "deprecated",

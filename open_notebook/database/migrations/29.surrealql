@@ -1,0 +1,9 @@
+-- Migration 29: Playground boards and the panes that lie on them.
+-- A board is a free canvas the Playground agent builds artifacts onto; a pane
+-- is one artifact (html, markdown, mermaid, svg or sheet) at a place on it.
+-- `board` on a pane is the board's id as a plain string, the way notebook ids
+-- are carried in `notebook_ids`, so the Pydantic models round-trip it as-is.
+
+DEFINE TABLE IF NOT EXISTS playground_board SCHEMALESS;
+DEFINE TABLE IF NOT EXISTS playground_pane SCHEMALESS;
+DEFINE INDEX IF NOT EXISTS idx_playground_pane_board ON playground_pane FIELDS board;

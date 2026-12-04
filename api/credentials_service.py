@@ -9,7 +9,7 @@ All functions raise ValueError for business errors (router converts to HTTPExcep
 
 import os
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import httpx
 from loguru import logger
@@ -19,7 +19,7 @@ from api.models import CredentialResponse, validate_url_key_provider_required_fi
 from open_notebook.ai.connection_tester import normalize_anthropic_compatible_base_url
 from open_notebook.ai.model_discovery import (
     ANTHROPIC_FALLBACK_MODELS,
-    OPENROUTER_AUDIO_MODELS,
+    audio_seed,
     classify_model_type,
     fetch_anthropic_model_ids,
 )
@@ -28,7 +28,14 @@ from open_notebook.config import DATA_FOLDER
 from open_notebook.database.repository import ensure_record_id
 from open_notebook.domain.credential import Credential
 from open_notebook.exceptions import InvalidInputError
-from open_notebook.utils.encryption import get_secret_from_env
+from open_notebook.utils.encryption import (
+    DEFAULT_ENCRYPTION_KEY,
+    PBKDF2_MARKER,
+    decrypt_value,
+    encrypt_value,
+    get_secret_from_env,
+)
+from open_notebook.utils.ssl_config import httpx_verify_setting
 from open_notebook.utils.url_validation import (
     prepare_pinned_http_target,
 )
@@ -214,16 +221,22 @@ def create_credential_from_env(provider: str) -> Credential:
             api_key=SecretStr(api_key) if api_key else None,
         )
     else:
-        # Simple API key providers
+        # Simple API key providers (plus an optional *_BASE_URL endpoint
+        # override for providers that declare one, e.g. regional endpoints)
         config = PROVIDER_ENV_CONFIG.get(provider, {})
         required = config.get("required", [])
         env_var = required[0] if required else None
         api_key = os.environ.get(env_var) if env_var else None
+        spec = PROVIDERS.get(provider)
+        base_url_env = spec.base_url_env if spec else None
         return Credential(
             name=name,
             provider=provider,
             modalities=modalities,
             api_key=SecretStr(api_key) if api_key else None,
+            base_url=(os.environ.get(base_url_env, "").strip() or None)
+            if base_url_env
+            else None,
         )
 
 
@@ -237,7 +250,8 @@ async def get_provider_status() -> dict:
     Get configuration status: encryption key status, and per-provider
     configured/source information.
     """
-    encryption_configured = bool(get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY"))
+    encryption_key = get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY")
+    encryption_configured = bool(encryption_key)
 
     configured: Dict[str, bool] = {}
     source: Dict[str, str] = {}
@@ -263,6 +277,7 @@ async def get_provider_status() -> dict:
         "configured": configured,
         "source": source,
         "encryption_configured": encryption_configured,
+        "encryption_key_is_default": encryption_key == DEFAULT_ENCRYPTION_KEY,
     }
 
 
@@ -513,7 +528,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 f"{ollama_url.rstrip('/')}/api/tags", "ollama"
             )
             headers = dict(target.headers)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     target.url,
                     headers=headers,
@@ -547,7 +562,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             headers = dict(target.headers)
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     target.url,
                     headers=headers,
@@ -579,7 +594,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             headers = dict(target.headers)
             headers["x-api-key"] = api_key
             headers["anthropic-version"] = "2023-06-01"
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     target.url,
                     headers=headers,
@@ -604,7 +619,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             headers = dict(target.headers)
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     target.url,
                     headers=headers,
@@ -624,7 +639,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
 
     if provider == "azure":
         endpoint = config.get("endpoint")
-        api_version = config.get("api_version", "2024-10-21")
+        api_version = config.get("api_version", PROVIDERS["azure"].default_api_version)
         if not endpoint or not api_key:
             return []
         try:
@@ -634,7 +649,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             target = await prepare_pinned_http_target(url, "azure")
             headers = dict(target.headers)
             headers["api-key"] = api_key
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     target.url,
                     headers=headers,
@@ -666,7 +681,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
     if provider == "google":
         try:
             headers = {"X-Goog-Api-Key": api_key} if api_key else {}
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
                 response = await client.get(
                     "https://generativelanguage.googleapis.com/v1/models",
                     headers=headers,
@@ -711,8 +726,14 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
     # Standard OpenAI-style API discovery
     discovery_url = url_map.get(provider)
     user_supplied_url = False
-    if provider == "openai" and base_url:
-        discovery_url = models_endpoint(base_url)
+    # A credential's base URL override is also where its models are listed:
+    # OpenAI (gateways) and providers that declare a *_BASE_URL override, e.g.
+    # SiliconFlow's mainland-China api.siliconflow.cn. Other providers keep
+    # their registry URL, which may carry provider-specific query params.
+    spec = PROVIDERS.get(provider)
+    honors_base_url = provider == "openai" or bool(spec and spec.base_url_env)
+    if base_url and base_url.strip() and discovery_url and honors_base_url:
+        discovery_url = models_endpoint(base_url.strip())
         user_supplied_url = True
     if not discovery_url or not api_key:
         return []
@@ -730,7 +751,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
         else:
             request_url = discovery_url
             extensions = {}
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=httpx_verify_setting()) as client:
             response = await client.get(
                 request_url,
                 headers=headers,
@@ -749,15 +770,15 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 for m in data.get("data", [])
                 if m.get("id")
             ]
-            # OpenRouter's /models listing does not reliably surface its TTS/STT
-            # catalog, so seed the audio model ids esperanto ships as defaults.
-            if provider == "openrouter":
+            # Some /models listings (OpenRouter, MiniMax) don't surface their
+            # TTS/STT catalog, so seed the audio model ids esperanto supports
+            # (only on top of a successful listing).
+            if discovered:
                 seen = {m["name"] for m in discovered}
-                for names in OPENROUTER_AUDIO_MODELS.values():
-                    for name in names:
-                        if name not in seen:
-                            discovered.append({"name": name, "provider": provider})
-                            seen.add(name)
+                for name, _model_type in audio_seed(provider):
+                    if name not in seen:
+                        discovered.append({"name": name, "provider": provider})
+                        seen.add(name)
             return discovered
     except Exception as e:
         logger.warning(f"Failed to discover {provider} models: {e}")
@@ -961,6 +982,9 @@ async def migrate_from_env() -> dict:
 
             logger.info(f"[{provider}] Creating credential from env vars")
             cred = create_credential_from_env(provider)
+            # Same URL checks as credentials created through the API.
+            if cred.base_url:
+                await validate_url(cred.base_url, provider)
             await cred.save()
             logger.info(f"[{provider}] Credential saved successfully (id={cred.id})")
 
@@ -1011,51 +1035,212 @@ async def migrate_from_env() -> dict:
     }
 
 
-async def upgrade_legacy_credential_tokens() -> int:
-    """
-    Re-encrypt credential API keys stored in the legacy (unsalted SHA-256)
-    token format into the current scrypt-derived ``v2:`` format.
+# Placeholder the domain layer substitutes when a stored key cannot be
+# decrypted (open_notebook/domain/credential.py). Must never be re-encrypted:
+# it is a marker of a previous failure, not a secret.
+_UNDECRYPTABLE_PLACEHOLDER = "UNDECRYPTABLE"
 
-    Runs once at API startup when the encryption key is configured. Rows that
-    fail to decrypt (wrong key) are left untouched and reported; nothing here
-    can block startup - callers should treat exceptions as non-fatal.
+# Closed set of per-record outcomes for the encryption-scheme pass.
+ReencryptStatus = Literal["migrated", "skipped", "error"]
 
-    Returns the number of rows upgraded.
+
+def _reencrypt_stored_value(stored: object) -> tuple[ReencryptStatus, str]:
     """
-    from open_notebook.database.repository import repo_query
-    from open_notebook.utils.encryption import (
-        decrypt_value,
-        encrypt_value,
-        is_legacy_token,
+    Decide the fate of one stored api_key value.
+
+    Returns (status, payload) where status is one of migrated, skipped, or
+    error. Payload is the new marked value for migrated rows, otherwise a
+    short reason code. Reasons carry record context only, never key material.
+
+    Args:
+        stored: The raw api_key value read from the database.
+
+    Returns:
+        Tuple of status and payload.
+    """
+    if stored is None or stored == "":
+        return ("skipped", "empty")
+    if not isinstance(stored, str):
+        return ("error", "unexpected-type")
+    if stored == _UNDECRYPTABLE_PLACEHOLDER:
+        return ("error", "decrypt-placeholder")
+    if stored.startswith(PBKDF2_MARKER):
+        try:
+            decrypt_value(stored)
+        except ValueError:
+            return ("error", "undecryptable-marked")
+        return ("skipped", "already-migrated")
+    try:
+        secret = decrypt_value(stored)
+    except ValueError:
+        return ("error", "undecryptable-legacy")
+    return ("migrated", encrypt_value(secret))
+
+
+def _record_settled_outcome(
+    status: ReencryptStatus,
+    payload: str,
+    label: str,
+    skipped: List[str],
+    errors: List[str],
+) -> None:
+    """
+    Record a skipped/error outcome plus its log line.
+
+    Only called for settled (non-migrated) outcomes; migrated rows take
+    their own write path. Reasons carry record context only, never key
+    material.
+
+    Args:
+        status: Settled outcome (skipped or error).
+        payload: Skip reason or error reason.
+        label: Record label for logs and summaries.
+        skipped: Summary list to append skip entries to.
+        errors: Summary list to append error entries to.
+    """
+    if status == "skipped":
+        skipped.append(f"{label}: {payload}")
+    else:
+        logger.warning(f"[{label}] Left untouched: {payload}")
+        errors.append(f"{label}: {payload}")
+
+
+def _migrate_provider_config_entries(
+    creds: Dict[str, Any],
+    skipped: List[str],
+    errors: List[str],
+) -> List[str]:
+    """
+    Re-encrypt nested provider_configs entries in memory.
+
+    Mutates entries with successfully decrypted values; undecryptable
+    entries are left untouched and reported. Never writes to the database:
+    the caller persists the map and owns the migrated labels, so a failed
+    rewrite is never reported as migrated.
+
+    Args:
+        creds: The raw credentials map from the singleton record.
+        skipped: Summary list to append skip entries to.
+        errors: Summary list to append error entries to.
+
+    Returns:
+        Labels re-encrypted in memory, pending persistence.
+    """
+    pending: List[str] = []
+    for provider, entries in creds.items():
+        if not isinstance(entries, list):
+            errors.append(f"provider_configs/{provider}: unexpected-group-type")
+            continue
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                errors.append(
+                    f"provider_configs/{provider}/{index}: unexpected-entry-type"
+                )
+                continue
+            label = f"provider_configs/{provider}/{entry.get('name', index)}"
+            try:
+                status, payload = _reencrypt_stored_value(entry.get("api_key"))
+            except Exception as e:
+                logger.error(f"[{label}] Re-encryption FAILED: {type(e).__name__}")
+                errors.append(f"{label}: unexpected-failure")
+                continue
+            if status == "migrated":
+                entry["api_key"] = payload
+                pending.append(label)
+            else:
+                _record_settled_outcome(status, payload, label, skipped, errors)
+    return pending
+
+
+async def migrate_encryption_scheme() -> dict:
+    """
+    Re-encrypt stored API keys into the versioned PBKDF2 format.
+
+    One-shot, idempotent, and fail-closed per record. Reads raw database
+    rows (never domain-decrypted objects, which can carry UNDECRYPTABLE
+    placeholders) and writes a row back only when its value decrypted
+    successfully. Undecryptable rows are left untouched and reported.
+
+    Run as a single-admin operation: there is no locking, so concurrent
+    credential edits during the pass can be overwritten. Re-running over a
+    migrated corpus changes nothing.
+
+    Returns dict with message, migrated, skipped, errors.
+    """
+    from open_notebook.database.repository import (
+        repo_query,
+        repo_update,
+        repo_upsert,
     )
+    from open_notebook.domain.provider_config import ProviderConfig
+
+    logger.info("=== Starting encryption-scheme migration ===")
+
+    require_encryption_key()
+    logger.info("Encryption key verified")
+
+    migrated: List[str] = []
+    skipped: List[str] = []
+    errors: List[str] = []
 
     rows = await repo_query("SELECT id, api_key FROM credential")
-    upgraded = 0
-    failed = 0
-    for row in rows or []:
-        raw = row.get("api_key")
-        if not isinstance(raw, str) or not is_legacy_token(raw):
-            continue
+    for row in rows:
+        record_id = str(row.get("id", ""))
         try:
-            plaintext = decrypt_value(raw)
-            new_token = encrypt_value(plaintext)
-            await repo_query(
-                "UPDATE $id SET api_key = $api_key",
-                {"id": ensure_record_id(row["id"]), "api_key": new_token},
-            )
-            upgraded += 1
-        except Exception as e:  # wrong key or transient DB error - keep the row
-            failed += 1
-            logger.warning(
-                f"Could not upgrade legacy credential token {row.get('id')}: {e}"
-            )
-    if upgraded:
-        logger.info(
-            f"Upgraded {upgraded} credential token(s) to the v2 encryption format"
-        )
-    if failed:
-        logger.warning(
-            f"{failed} legacy credential token(s) could not be upgraded; "
-            "they still decrypt with the legacy key but will keep warning."
-        )
-    return upgraded
+            status, payload = _reencrypt_stored_value(row.get("api_key"))
+        except Exception as e:
+            logger.error(f"[{record_id}] Re-encryption FAILED: {type(e).__name__}")
+            errors.append(f"{record_id}: unexpected-failure")
+            continue
+        if status == "migrated":
+            try:
+                await repo_update("credential", record_id, {"api_key": payload})
+            except Exception as e:
+                logger.error(f"[{record_id}] Write FAILED: {type(e).__name__}")
+                errors.append(f"{record_id}: write-failed")
+                continue
+            logger.info(f"[{record_id}] Re-encrypted to versioned format")
+            migrated.append(record_id)
+        else:
+            _record_settled_outcome(status, payload, record_id, skipped, errors)
+
+    singleton_rows = await repo_query(
+        "SELECT * FROM ONLY $record_id",
+        {"record_id": ensure_record_id(ProviderConfig.record_id)},
+    )
+    if singleton_rows:
+        data = singleton_rows[0] if isinstance(singleton_rows, list) else singleton_rows
+        creds = data.get("credentials") if isinstance(data, dict) else None
+        if isinstance(creds, dict):
+            pending = _migrate_provider_config_entries(creds, skipped, errors)
+            if pending:
+                try:
+                    await repo_upsert(
+                        "open_notebook",
+                        ProviderConfig.record_id,
+                        {"credentials": creds},
+                    )
+                except Exception as e:
+                    logger.error(f"Singleton rewrite FAILED: {type(e).__name__}")
+                    errors.extend(f"{label}: write-failed" for label in pending)
+                    pending = []
+                migrated.extend(pending)
+
+    logger.info(
+        "=== Encryption-scheme migration complete === "
+        f"migrated={len(migrated)} skipped={len(skipped)} errors={len(errors)}"
+    )
+    if migrated:
+        logger.info(f"  Migrated: {', '.join(migrated)}")
+    if errors:
+        logger.error(f"  Errors: {'; '.join(errors)}")
+
+    return {
+        "message": (
+            f"Encryption migration complete. Migrated {len(migrated)} "
+            f"record(s) with {len(errors)} error(s)."
+        ),
+        "migrated": migrated,
+        "skipped": skipped,
+        "errors": errors,
+    }

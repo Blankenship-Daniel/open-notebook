@@ -112,7 +112,10 @@ async function fetchConfig(): Promise<AppConfig> {
 
   // Priority: Runtime config > Build-time env var > Smart default
   // Note: runtimeApiUrl must be checked against null explicitly as empty string might be valid if intended (though we treat '' as null above)
-  const baseUrl = runtimeApiUrl !== null && runtimeApiUrl !== undefined ? runtimeApiUrl : (envApiUrl || defaultApiUrl)
+  const selectedUrl = runtimeApiUrl !== null && runtimeApiUrl !== undefined ? runtimeApiUrl : (envApiUrl || defaultApiUrl)
+  // Every caller appends "/api" itself, so an API URL that already ends with it
+  // (NEXT_PUBLIC_API_URL=/api) is kept without it - otherwise requests go to /api/api/...
+  const baseUrl = selectedUrl.replace(/\/api\/?$/, '')
 
   // Same priority for the request timeout: runtime (/config) > build-time
   // NEXT_PUBLIC_API_TIMEOUT_MS (legacy, inlined) > default.

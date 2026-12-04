@@ -13,6 +13,12 @@ Code paths that genuinely only read env vars (model discovery) can use
 ``provider_env_scope`` which exports the values for the duration of a block
 and restores the previous environment afterwards.
 
+``provision_provider_keys`` is the one exception: it still exports a
+credential into ``os.environ`` (without restoring it) for callers that hand
+off to libraries with no ``config=`` path - today only content-core's
+speech-to-text in ``open_notebook/graphs/source.py``. Do not use it for
+model provisioning.
+
 Usage:
     from open_notebook.ai.key_provider import get_provider_config
 
@@ -26,7 +32,8 @@ from typing import AsyncIterator, Dict, Optional
 
 from loguru import logger
 
-from open_notebook.domain.credential import Credential
+from open_notebook.ai.provider_registry import PROVIDERS
+from open_notebook.domain.credential import Credential, apply_azure_api_version_env
 
 # =============================================================================
 # Provider Configuration Mapping
@@ -88,6 +95,12 @@ PROVIDER_CONFIG = {
     "novita": {
         "env_var": "NOVITA_API_KEY",
     },
+    "siliconflow": {
+        "env_var": "SILICONFLOW_API_KEY",
+    },
+    "zai": {
+        "env_var": "ZAI_API_KEY",
+    },
     "ppq": {
         "env_var": "PPQ_API_KEY",
     },
@@ -128,6 +141,15 @@ async def _get_credential(
                 )
                 return None
             return cred
+    except Exception as e:
+        logger.debug(f"Could not load credential from database for {provider}: {e}")
+        return None
+    return await _get_default_credential(provider)
+
+
+async def _get_default_credential(provider: str) -> Optional[Credential]:
+    """Get the first (oldest) credential for a provider from the database."""
+    try:
         credentials = await Credential.get_by_provider(provider)
         if credentials:
             if len(credentials) > 1:
@@ -190,21 +212,6 @@ async def get_provider_config(
     return config
 
 
-async def provision_provider_keys(
-    provider: str, credential_id: Optional[str] = None
-) -> Dict[str, object]:
-    """
-    Deprecated name for ``get_provider_config``.
-
-    Earlier releases exported the credential into ``os.environ`` here and
-    returned a bool; this now returns the esperanto config dict (truthy when a
-    credential was found) and leaves the environment untouched. Pass the
-    result to ``AIFactory.create_*(config=...)``, or wrap env-only code in
-    ``provider_env_scope``.
-    """
-    return await get_provider_config(provider, credential_id)
-
-
 # =============================================================================
 # Scoped env export (for env-only code paths such as model discovery)
 # =============================================================================
@@ -259,12 +266,19 @@ def credential_env_vars(cred: Credential) -> Dict[str, str]:
         env[config_info["env_var"]] = api_key
     if cred.base_url:
         env[f"{provider.upper()}_API_BASE"] = cred.base_url
+        # Providers with a registry-declared endpoint override (ADR-012) read
+        # it under that name (esperanto's profiles and env discovery).
+        spec = PROVIDERS.get(provider)
+        if spec and spec.base_url_env:
+            env[spec.base_url_env] = cred.base_url
     return env
 
 
 @asynccontextmanager
 async def provider_env_scope(
-    provider: str, credential_id: Optional[str] = None
+    provider: str,
+    credential_id: Optional[str] = None,
+    credential: Optional[Credential] = None,
 ) -> AsyncIterator[Dict[str, str]]:
     """
     Temporarily export the provider's stored credential as environment
@@ -275,7 +289,7 @@ async def provider_env_scope(
     while active, so keep the block short and do not hold it across
     unrelated awaits.
     """
-    cred = await _get_credential(provider, credential_id)
+    cred = credential or await _get_credential(provider, credential_id)
     exported = credential_env_vars(cred) if cred else {}
     previous: Dict[str, Optional[str]] = {
         name: os.environ.get(name) for name in exported
@@ -290,3 +304,243 @@ async def provider_env_scope(
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = old
+
+
+# =============================================================================
+# Unscoped env export (upstream behaviour; env-only libraries such as
+# content-core). Prefer get_provider_config / provider_env_scope.
+# =============================================================================
+
+
+async def _provision_simple_provider(
+    provider: str, credential: Optional[Credential] = None
+) -> bool:
+    """
+    Set environment variable for a simple provider from DB config.
+
+    Returns:
+        True if key was set from database, False otherwise
+    """
+    provider_lower = provider.lower()
+    config_info = PROVIDER_CONFIG.get(provider_lower)
+    if not config_info:
+        return False
+
+    env_var = config_info["env_var"]
+
+    cred = credential or await _get_default_credential(provider_lower)
+    if not cred:
+        return False
+
+    # Set API key / primary env var
+    if cred.api_key:
+        os.environ[env_var] = cred.api_key.get_secret_value()
+        logger.debug(f"Set {env_var} from Credential")
+
+    # Set base URL if present
+    if cred.base_url:
+        provider_upper = provider_lower.upper()
+        os.environ[f"{provider_upper}_API_BASE"] = cred.base_url
+        logger.debug(f"Set {provider_upper}_API_BASE from Credential")
+        # Providers with a registry-declared endpoint override (ADR-012) read
+        # it under that name (esperanto's profiles and env discovery).
+        spec = PROVIDERS.get(provider_lower)
+        if spec and spec.base_url_env:
+            os.environ[spec.base_url_env] = cred.base_url
+            logger.debug(f"Set {spec.base_url_env} from Credential")
+
+    return True
+
+
+async def _provision_vertex(credential: Optional[Credential] = None) -> bool:
+    """
+    Set environment variables for Google Vertex AI from DB config.
+
+    Returns:
+        True if any keys were set from database
+    """
+    any_set = False
+
+    cred = credential or await _get_default_credential("vertex")
+    if not cred:
+        return False
+
+    if cred.project:
+        os.environ["VERTEX_PROJECT"] = cred.project
+        logger.debug("Set VERTEX_PROJECT from Credential")
+        any_set = True
+    if cred.location:
+        os.environ["VERTEX_LOCATION"] = cred.location
+        logger.debug("Set VERTEX_LOCATION from Credential")
+        any_set = True
+    if cred.credentials_path:
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cred.credentials_path
+        logger.debug("Set GOOGLE_APPLICATION_CREDENTIALS from Credential")
+        any_set = True
+
+    return any_set
+
+
+async def _provision_azure(credential: Optional[Credential] = None) -> bool:
+    """
+    Set environment variables for Azure OpenAI from DB config.
+
+    Returns:
+        True if any keys were set from database
+    """
+    any_set = False
+
+    cred = credential or await _get_default_credential("azure")
+    if not cred:
+        return False
+
+    if cred.api_key:
+        os.environ["AZURE_OPENAI_API_KEY"] = cred.api_key.get_secret_value()
+        logger.debug("Set AZURE_OPENAI_API_KEY from Credential")
+        any_set = True
+    apply_azure_api_version_env(cred.api_version)
+    if cred.api_version:
+        logger.debug("Set AZURE_OPENAI_API_VERSION from Credential")
+        any_set = True
+    # For Azure, base_url from the UI form maps to endpoint
+    azure_endpoint = cred.endpoint or cred.base_url
+    if azure_endpoint:
+        os.environ["AZURE_OPENAI_ENDPOINT"] = azure_endpoint
+        logger.debug("Set AZURE_OPENAI_ENDPOINT from Credential")
+        any_set = True
+    if cred.endpoint_llm:
+        os.environ["AZURE_OPENAI_ENDPOINT_LLM"] = cred.endpoint_llm
+        logger.debug("Set AZURE_OPENAI_ENDPOINT_LLM from Credential")
+        any_set = True
+    if cred.endpoint_embedding:
+        os.environ["AZURE_OPENAI_ENDPOINT_EMBEDDING"] = cred.endpoint_embedding
+        logger.debug("Set AZURE_OPENAI_ENDPOINT_EMBEDDING from Credential")
+        any_set = True
+    if cred.endpoint_stt:
+        os.environ["AZURE_OPENAI_ENDPOINT_STT"] = cred.endpoint_stt
+        logger.debug("Set AZURE_OPENAI_ENDPOINT_STT from Credential")
+        any_set = True
+    if cred.endpoint_tts:
+        os.environ["AZURE_OPENAI_ENDPOINT_TTS"] = cred.endpoint_tts
+        logger.debug("Set AZURE_OPENAI_ENDPOINT_TTS from Credential")
+        any_set = True
+
+    return any_set
+
+
+async def _provision_url_key_compatible(
+    provider: str, env_prefix: str, credential: Optional[Credential] = None
+) -> bool:
+    """Set environment variables for base_url + api_key compatible providers
+    (openai_compatible, anthropic_compatible) from DB config.
+
+    Returns:
+        True if any keys were set from database
+    """
+    any_set = False
+
+    cred = credential or await _get_default_credential(provider)
+    if not cred:
+        return False
+
+    if cred.api_key:
+        os.environ[f"{env_prefix}_API_KEY"] = cred.api_key.get_secret_value()
+        logger.debug(f"Set {env_prefix}_API_KEY from Credential")
+        any_set = True
+    if cred.base_url:
+        os.environ[f"{env_prefix}_BASE_URL"] = cred.base_url
+        logger.debug(f"Set {env_prefix}_BASE_URL from Credential")
+        any_set = True
+
+    return any_set
+
+
+async def _provision_openai_compatible(
+    credential: Optional[Credential] = None,
+) -> bool:
+    """Set environment variables for OpenAI-Compatible providers from DB config."""
+    return await _provision_url_key_compatible(
+        "openai_compatible", "OPENAI_COMPATIBLE", credential
+    )
+
+
+async def _provision_anthropic_compatible(
+    credential: Optional[Credential] = None,
+) -> bool:
+    """Set environment variables for Anthropic-compatible providers from DB config."""
+    return await _provision_url_key_compatible(
+        "anthropic_compatible", "ANTHROPIC_COMPATIBLE", credential
+    )
+
+
+async def provision_provider_keys(
+    provider: str, credential: Optional[Credential] = None
+) -> bool:
+    """
+    Provision environment variables from database for a specific provider.
+
+    This function checks if the provider has a Credential record stored in the
+    database and sets the corresponding environment variables. If the database
+    doesn't have the configuration, existing environment variables remain unchanged.
+
+    This is the main entry point for the DB->Env fallback mechanism.
+
+    Args:
+        provider: Provider name (openai, anthropic, azure, vertex,
+                  openai-compatible, etc.)
+        credential: A specific Credential to provision (e.g. the one linked
+                  to a model). Defaults to the provider's first credential.
+
+    Returns:
+        True if any keys were set from database, False otherwise
+
+    Example:
+        # Before provisioning a model, ensure DB keys are in env vars
+        await provision_provider_keys("openai")
+        model = AIFactory.create_language(model_name="gpt-4", provider="openai")
+    """
+    # Normalize provider name
+    provider_lower = provider.lower()
+
+    # Handle complex providers with multiple config fields
+    if provider_lower == "vertex":
+        return await _provision_vertex(credential)
+    elif provider_lower == "azure":
+        return await _provision_azure(credential)
+    elif provider_lower in ("openai-compatible", "openai_compatible"):
+        return await _provision_openai_compatible(credential)
+    elif provider_lower in ("anthropic-compatible", "anthropic_compatible"):
+        return await _provision_anthropic_compatible(credential)
+
+    # Handle simple providers
+    return await _provision_simple_provider(provider_lower, credential)
+
+
+async def provision_all_keys() -> dict[str, bool]:
+    """
+    Provision environment variables from database for all providers.
+
+    NOTE: This function is deprecated for request-time use because it can leave
+    stale env vars after key deletion. Keys should only be provisioned at startup
+    or via provision_provider_keys() for specific providers.
+
+    Useful at application startup to load all DB-stored keys into environment.
+
+    Returns:
+        Dict mapping provider names to whether keys were set from DB
+    """
+    results: dict[str, bool] = {}
+
+    # Simple providers
+    for provider in PROVIDER_CONFIG.keys():
+        results[provider] = await provision_provider_keys(provider)
+
+    # Complex providers
+    results["vertex"] = await provision_provider_keys("vertex")
+    results["azure"] = await provision_provider_keys("azure")
+    results["openai_compatible"] = await provision_provider_keys("openai_compatible")
+    results["anthropic_compatible"] = await provision_provider_keys(
+        "anthropic_compatible"
+    )
+
+    return results

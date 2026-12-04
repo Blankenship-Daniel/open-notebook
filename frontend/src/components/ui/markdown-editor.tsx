@@ -2,11 +2,15 @@
 
 import dynamic from 'next/dynamic'
 import { forwardRef } from 'react'
+import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import rehypeSanitize from 'rehype-sanitize'
 import type { PluggableList } from 'unified'
 import { SANITIZE_SCHEMA } from './markdown-sanitize-schema'
+
+import { useTheme } from '@/lib/stores/theme-store'
+import { KATEX_OPTIONS } from '@/lib/utils/katex-options'
 
 const MDEditor = dynamic(
   () => import('@uiw/react-md-editor').then((mod) => mod.default),
@@ -25,8 +29,8 @@ const MDEditor = dynamic(
 // *before* rehypeKatex (see markdown-sanitize-schema.ts for why, and for the
 // library-specific allowances the shared schema carries).
 export const PREVIEW_OPTIONS = {
-  remarkPlugins: [remarkMath] as PluggableList,
-  rehypePlugins: [[rehypeSanitize, SANITIZE_SCHEMA], rehypeKatex] as PluggableList,
+  remarkPlugins: [remarkCjkFriendly, remarkMath] as PluggableList,
+  rehypePlugins: [[rehypeSanitize, SANITIZE_SCHEMA], [rehypeKatex, KATEX_OPTIONS]] as PluggableList,
 }
 
 export interface MarkdownEditorProps {
@@ -43,22 +47,26 @@ export interface MarkdownEditorProps {
 
 export const MarkdownEditor = forwardRef<HTMLDivElement, MarkdownEditorProps>(
   ({ value = '', onChange, placeholder, height = 300, preview = 'live', hideToolbar = false, className, textareaId, name }, ref) => {
+    const { effectiveTheme, hasHydrated } = useTheme()
+
     return (
       <div className={className} ref={ref}>
-        <MDEditor
-          value={value}
-          onChange={onChange}
-          preview={preview}
-          height={height}
-          hideToolbar={hideToolbar}
-          textareaProps={{
-            placeholder: placeholder || 'Enter markdown...',
-            id: textareaId,
-            name: name,
-          }}
-          previewOptions={PREVIEW_OPTIONS}
-          data-color-mode="light"
-        />
+        {hasHydrated && (
+          <MDEditor
+            value={value}
+            onChange={onChange}
+            preview={preview}
+            height={height}
+            hideToolbar={hideToolbar}
+            textareaProps={{
+              placeholder: placeholder || 'Enter markdown...',
+              id: textareaId,
+              name: name,
+            }}
+            previewOptions={PREVIEW_OPTIONS}
+            data-color-mode={effectiveTheme}
+          />
+        )}
       </div>
     )
   }

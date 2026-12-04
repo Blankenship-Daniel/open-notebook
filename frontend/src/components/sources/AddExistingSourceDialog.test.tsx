@@ -158,4 +158,40 @@ describe('AddExistingSourceDialog loading and search state', () => {
     rerender(<AddExistingSourceDialog open onOpenChange={vi.fn()} notebookId="nb-1" />)
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
   })
+
+  // Upstream regression: a source and one of its insights can both match.
+  it('shows a source only once when several search hits have the same parent', async () => {
+    mockList.mockResolvedValue([])
+    mockSearch.mockResolvedValue({
+      results: [
+        {
+          id: 'source:shared',
+          parent_id: 'source:shared',
+          title: 'Direct source match',
+          final_score: 0.9,
+          created: '2026-01-01T00:00:00Z',
+          updated: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'source_insight:child',
+          parent_id: 'source:shared',
+          title: 'Insight from same source',
+          final_score: 0.8,
+          created: '2026-01-01T00:00:00Z',
+          updated: '2026-01-01T00:00:00Z',
+        },
+      ],
+      total_count: 2,
+      search_type: 'text',
+    } as unknown as Awaited<ReturnType<typeof searchApi.search>>)
+
+    render(<AddExistingSourceDialog open onOpenChange={vi.fn()} notebookId="notebook:1" />)
+
+    fireEvent.change(screen.getByPlaceholderText('sources.searchPlaceholder'), {
+      target: { value: 'shared' },
+    })
+
+    expect(await screen.findByText('Direct source match')).toBeInTheDocument()
+    expect(screen.queryByText('Insight from same source')).not.toBeInTheDocument()
+  })
 })

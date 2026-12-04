@@ -23,6 +23,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { StreamingResponse } from '@/components/search/StreamingResponse'
 import { AdvancedModelsDialog } from '@/components/search/AdvancedModelsDialog'
 import { SaveToNotebooksDialog } from '@/components/search/SaveToNotebooksDialog'
+import { NotebookScopeSelector } from '@/components/search/NotebookScopeSelector'
 
 export default function SearchPage() {
   const { t } = useTranslation()
@@ -42,6 +43,9 @@ export default function SearchPage() {
   const [searchType, setSearchType] = useState<'text' | 'vector'>('text')
   const [searchSources, setSearchSources] = useState(true)
   const [searchNotes, setSearchNotes] = useState(true)
+
+  // Notebook scope shared by Ask and Search; empty = whole knowledge base (#574, #87)
+  const [scopeNotebookIds, setScopeNotebookIds] = useState<string[]>([])
 
   // Ask state
   const [askQuestion, setAskQuestion] = useState(urlMode === 'ask' ? urlQuery : '')
@@ -78,6 +82,9 @@ export default function SearchPage() {
 
   const hasEmbeddingModel = !!modelDefaults?.default_embedding_model
 
+  // Ask runs on the tools model; like the backend, fall back to the chat model when none is set
+  const defaultAskModel = modelDefaults?.default_tools_model || modelDefaults?.default_chat_model || ''
+
   // URL params drive the inputs: when they change while on the page (e.g. the
   // command palette pushes a new query), re-seed the matching input/tab and
   // arm a new auto-trigger. Done during render (React's "adjusting state when
@@ -109,9 +116,10 @@ export default function SearchPage() {
       limit: 100,
       search_sources: searchSources,
       search_notes: searchNotes,
-      minimum_score: 0.2
+      minimum_score: 0.2,
+      ...(scopeNotebookIds.length > 0 ? { notebook_ids: scopeNotebookIds } : {})
     })
-  }, [searchQuery, searchType, searchSources, searchNotes, searchMutation])
+  }, [searchQuery, searchType, searchSources, searchNotes, scopeNotebookIds, searchMutation])
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
@@ -120,16 +128,16 @@ export default function SearchPage() {
   }
 
   const handleAsk = useCallback(() => {
-    if (!askQuestion.trim() || !modelDefaults?.default_chat_model) return
+    if (!askQuestion.trim() || !defaultAskModel) return
 
     const models = customModels || {
-      strategy: modelDefaults.default_chat_model,
-      answer: modelDefaults.default_chat_model,
-      finalAnswer: modelDefaults.default_chat_model
+      strategy: defaultAskModel,
+      answer: defaultAskModel,
+      finalAnswer: defaultAskModel
     }
 
-    ask.sendAsk(askQuestion, models)
-  }, [askQuestion, modelDefaults, customModels, ask])
+    ask.sendAsk(askQuestion, models, { notebookIds: scopeNotebookIds })
+  }, [askQuestion, defaultAskModel, customModels, scopeNotebookIds, ask])
 
   // Auto-trigger search/ask when arriving with (or navigating to new) URL params
   useEffect(() => {
@@ -142,11 +150,11 @@ export default function SearchPage() {
     if (urlMode === 'search') {
       handleSearch()
       triggeredEpochRef.current = autoTriggerEpoch
-    } else if (urlMode === 'ask' && modelDefaults?.default_chat_model) {
+    } else if (urlMode === 'ask' && defaultAskModel) {
       handleAsk()
       triggeredEpochRef.current = autoTriggerEpoch
     }
-  }, [autoTriggerEpoch, urlQuery, urlMode, modelsLoading, modelDefaults, handleSearch, handleAsk])
+  }, [autoTriggerEpoch, urlQuery, urlMode, modelsLoading, defaultAskModel, handleSearch, handleAsk])
 
   return (
     <AppShell>
@@ -187,7 +195,13 @@ export default function SearchPage() {
                     onChange={(e) => setAskQuestion(e.target.value)}
                     onKeyDown={(e) => {
                       // Submit on Cmd/Ctrl+Enter
-                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !ask.isStreaming && askQuestion.trim()) {
+                      if (
+                        hasEmbeddingModel &&
+                        (e.metaKey || e.ctrlKey) &&
+                        e.key === 'Enter' &&
+                        !ask.isStreaming &&
+                        askQuestion.trim()
+                      ) {
                         e.preventDefault()
                         handleAsk()
                       }
@@ -196,8 +210,17 @@ export default function SearchPage() {
                     rows={3}
                     aria-label={t('common.accessibility.enterQuestion')}
                   />
-                  <p className="text-xs text-muted-foreground">{t('searchPage.pressToSubmit')}</p>
+                  {hasEmbeddingModel && (
+                    <p className="text-xs text-muted-foreground">{t('searchPage.pressToSubmit')}</p>
+                  )}
                 </div>
+
+                {/* Notebook scope */}
+                <NotebookScopeSelector
+                  selectedIds={scopeNotebookIds}
+                  onChange={setScopeNotebookIds}
+                  disabled={ask.isStreaming}
+                />
 
                 {/* Models Display */}
                 {!hasEmbeddingModel ? (
@@ -225,13 +248,13 @@ export default function SearchPage() {
                       </div>
                       <div className="flex gap-2 text-xs flex-wrap">
                         <Badge variant="secondary" className="tabular-nums text-xs">
-                          {t('searchPage.strategy')}: {resolveModelName(customModels?.strategy || modelDefaults?.default_chat_model)}
+                          {t('searchPage.strategy')}: {resolveModelName(customModels?.strategy || defaultAskModel)}
                         </Badge>
                         <Badge variant="secondary" className="tabular-nums text-xs">
-                          {t('searchPage.answer')}: {resolveModelName(customModels?.answer || modelDefaults?.default_chat_model)}
+                          {t('searchPage.answer')}: {resolveModelName(customModels?.answer || defaultAskModel)}
                         </Badge>
                         <Badge variant="secondary" className="tabular-nums text-xs">
-                          {t('searchPage.final')}: {resolveModelName(customModels?.finalAnswer || modelDefaults?.default_chat_model)}
+                          {t('searchPage.final')}: {resolveModelName(customModels?.finalAnswer || defaultAskModel)}
                         </Badge>
                       </div>
                     </div>
@@ -279,9 +302,9 @@ export default function SearchPage() {
                   open={showAdvancedModels}
                   onOpenChange={setShowAdvancedModels}
                   defaultModels={{
-                    strategy: customModels?.strategy || modelDefaults?.default_chat_model || '',
-                    answer: customModels?.answer || modelDefaults?.default_chat_model || '',
-                    finalAnswer: customModels?.finalAnswer || modelDefaults?.default_chat_model || ''
+                    strategy: customModels?.strategy || defaultAskModel,
+                    answer: customModels?.answer || defaultAskModel,
+                    finalAnswer: customModels?.finalAnswer || defaultAskModel
                   }}
                   onSave={setCustomModels}
                 />
@@ -341,10 +364,22 @@ export default function SearchPage() {
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">{t('searchPage.pressToSearch')}</p>
+                  {searchType === 'vector' ? (
+                    <p className="text-xs text-muted-foreground">{t('searchPage.searchCoverageVector')}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{t('searchPage.searchCoverageText')}</p>
+                  )}
                 </div>
 
                 {/* Search Options */}
                 <div className="space-y-4">
+                  {/* Notebook scope */}
+                  <NotebookScopeSelector
+                    selectedIds={scopeNotebookIds}
+                    onChange={setScopeNotebookIds}
+                    disabled={searchMutation.isPending}
+                  />
+
                   {/* Search Type */}
                   <div className="space-y-2" role="group" aria-labelledby="search-type-label">
                     <span id="search-type-label" className="text-sm font-medium leading-none">{t('searchPage.searchType')}</span>
@@ -433,13 +468,7 @@ export default function SearchPage() {
                     ) : (
                       <div className="space-y-2">
                         {searchMutation.data.results.map((result, index) => {
-                          // Parse type from parent_id (format: "source:id" or "note:id" or "source_insight:id")
-                          // Handle null parent_id gracefully (orphaned records)
-                          if (!result.parent_id) {
-                            console.warn('Search result with null parent_id:', result)
-                            return null
-                          }
-                          const [type, id] = result.parent_id.split(':')
+                          const [type, id] = result.id.split(':')
                           const modalType = type === 'source_insight' ? 'insight' : type as 'source' | 'note' | 'insight'
 
                           return (
@@ -451,11 +480,15 @@ export default function SearchPage() {
                                     onClick={() => openModal(modalType, id)}
                                     className="text-primary hover:underline font-medium"
                                   >
-                                    {result.title}
+                                    {result.title || t(type === 'note' ? 'sources.untitledNote' : 'sources.untitledSource')}
                                   </button>
-                                  <Badge variant="secondary" className="ml-2 tabular-nums text-xs">
-                                    {result.final_score.toFixed(2)}
-                                  </Badge>
+                                  {/* Text search returns a raw BM25 score (it can be
+                                      negative), which is not a relevance users can read. */}
+                                  {(searchMutation.data.search_type !== 'text' || typeof result.similarity === 'number') && (
+                                    <Badge variant="secondary" className="ml-2 tabular-nums text-xs">
+                                      {result.final_score.toFixed(2)}
+                                    </Badge>
+                                  )}
                                 </div>
                               </div>
 

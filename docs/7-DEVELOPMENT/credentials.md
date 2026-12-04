@@ -7,7 +7,7 @@ How Open Notebook stores, encrypts and provisions AI provider credentials — fr
 Users can configure provider credentials through the UI instead of environment variables. Keys are stored as individual `Credential` records in SurrealDB, encrypted with Fernet, and resolved at model-provisioning time with a database-first, environment-variable-fallback strategy.
 
 ```
-Settings UI ──► /credentials API ──► Credential record (encrypted, SurrealDB)
+Manage → Models ──► /api/credentials ──► Credential record (encrypted, SurrealDB)
                                           │
                 Model record ──credential─┘        (preferred: direct link)
                      │
@@ -16,31 +16,31 @@ Settings UI ──► /credentials API ──► Credential record (encrypted, S
         credential.to_esperanto_config()  ──►  Esperanto AIFactory
                      │
         (no linked credential?)
-                     └──► key_provider.provision_provider_keys()  ──►  env vars ──► Esperanto
+                     └──► stored credential for the provider (config= dict), else the operator's own env vars
 ```
 
 ## The `Credential` domain model (`open_notebook/domain/credential.py`)
 
 - One record per credential (e.g. "My OpenAI Key", "Work Anthropic") — multiple credentials per provider are supported.
 - Fields: `name`, `provider`, `modalities`, `api_key` (Pydantic `SecretStr`, masked in logs), plus provider-specific config (`base_url`, `endpoint`, `api_version`, mode-specific endpoints, `project`, `location`, `credentials_path`).
-- `api_key` is encrypted with `encrypt_value()` before save and decrypted on read (`get()` / `get_all()` are overridden). Encryption requires `OPEN_NOTEBOOK_ENCRYPTION_KEY` (see [content-processing.md](content-processing.md#encryption) for the encryption utility itself).
+- `api_key` is encrypted with `encrypt_value()` before save and decrypted on read (`get()` / `get_all()` are overridden). New values are written as `pbkdf2v1:<token>`. Decryption also accepts this fork's older `v2:` (scrypt) values and legacy unprefixed Fernet values. Nothing is upgraded automatically at startup: `POST /api/credentials/migrate-encryption` rewrites them. Encryption requires `OPEN_NOTEBOOK_ENCRYPTION_KEY` (or `OPEN_NOTEBOOK_ENCRYPTION_KEY_FILE`, which is fail-closed: a set but missing, unreadable or empty file raises `ConfigurationError` with no fallback to the plain variable; startup aborts if the key is unset while credentials already exist in the database) (see [content-processing.md](content-processing.md#encryption) for the encryption utility itself).
 - `to_esperanto_config()` builds the config dict passed to Esperanto's `AIFactory.create_*`.
 - `provider_config.py` still exists only to migrate legacy `ProviderConfig` records.
 
 ## Provisioning: two paths
 
 1. **Credential-linked model (preferred).** A `Model` record has a `credential` field pointing at a Credential. `ModelManager.get_model()` calls `credential.to_esperanto_config()` and passes the config directly — no env var mutation, multiple credentials per provider work naturally.
-2. **Env-var fallback (`open_notebook/ai/key_provider.py`).** When a model has no linked credential, `provision_provider_keys(provider)` copies DB-stored keys into `os.environ` so Esperanto can read them; pre-existing env vars are left untouched when no DB config exists. The `PROVIDER_CONFIG` map in `key_provider.py` defines the env-var ↔ config-field mapping for simple providers; multi-field providers (Vertex, Azure, OpenAI-compatible) are handled by the dedicated `_provision_vertex()` / `_provision_azure()` / `_provision_openai_compatible()` functions.
+2. **Provider fallback (`open_notebook/ai/key_provider.py`).** When a model has no linked credential, `ModelManager` builds the config from the provider's stored credential, or leaves it empty so Esperanto reads the operator's own environment variables. Secrets travel through `config=` only and are not written to `os.environ`. Two helpers still export to the environment, for code that cannot take a `config=` dict: `provider_env_scope(provider, credential_id=None, credential=None)` is an async context manager that exports the values for the block and restores the previous environment on exit (used by model discovery in `api/routers/models.py` and by content-core speech-to-text extraction in `open_notebook/graphs/source.py`, which passes the resolved credential), and `provision_provider_keys(provider)` exports without restoring, kept for other callers (`provision_all_keys()`); do not use it for model provisioning. The `PROVIDER_CONFIG` map defines the env-var and config-field mapping.
 
 ## The API surface (`api/routers/credentials.py`)
 
-CRUD plus lifecycle operations: `POST /credentials/{id}/test` (connection check), `/discover` (list available models), `/register-models` (create Model records from discovery), and two migration endpoints (`/migrate-from-env`, `/migrate-from-provider-config`). Swagger at `/docs` documents the shapes.
+CRUD plus lifecycle operations: `POST /credentials/{id}/test` (connection check), `/discover` (list available models), `/register-models` (create Model records from discovery), and three migration endpoints (`/migrate-from-env`, `/migrate-from-provider-config`, `/migrate-encryption`). Swagger at `/docs` documents the shapes.
 
-**Supported providers (17)** are defined once in the provider registry (`open_notebook/ai/provider_registry.py` `PROVIDERS`) — env vars, modalities, test models, discovery URLs and docs links all live there, and `connection_tester.TEST_MODELS`, `credentials_service.PROVIDER_ENV_CONFIG`/`PROVIDER_MODALITIES` and `model_discovery.OPENAI_COMPAT_PROVIDERS` are derived from it. `GET /api/providers` exposes the registry to clients — the frontend fetches it at runtime (`useProviders()` in `frontend/src/lib/hooks/use-providers.ts`) and renders providers in response order (the registry declaration order). One manual copy remains, enforced by `tests/test_credential_provider_validation.py`: the `SupportedProvider` Literal in `api/models.py` (typing can't be derived at runtime):
+**Supported providers (24)** are defined once in the provider registry (`open_notebook/ai/provider_registry.py` `PROVIDERS`) — env vars, modalities, test models, discovery URLs and docs links all live there, and `connection_tester.TEST_MODELS`, `credentials_service.PROVIDER_ENV_CONFIG`/`PROVIDER_MODALITIES` and `model_discovery.OPENAI_COMPAT_PROVIDERS` are derived from it. `GET /api/providers` exposes the registry to clients — the frontend fetches it at runtime (`useProviders()` in `frontend/src/lib/hooks/use-providers.ts`) and renders providers in response order (the registry declaration order). Some copies are still hand-maintained (the `SupportedProvider` Literal in `api/models.py`, `PROVIDER_CONFIG` in `open_notebook/ai/key_provider.py`, the `env_var_map` in `api/routers/models.py`, and the discovery functions in `open_notebook/ai/model_discovery.py`). Tests catch a missing Literal entry or discovery entry; nothing catches a missing `PROVIDER_CONFIG` or `env_var_map` entry. The full list of edits is in the [Add an AI provider](change-playbooks.md#playbook-add-an-ai-provider) playbook. Providers by setup shape:
 
-- Simple API key: openai, anthropic, google, groq, mistral, deepseek, xai, openrouter, voyage, elevenlabs, deepgram, dashscope, minimax
-- URL-based: ollama
-- Multi-field: azure, vertex, openai_compatible
+- Simple API key: openai, anthropic, google, groq, mistral, deepseek, xai, openrouter, dashscope, minimax, novita, siliconflow, zai, ppq, cohere, voyage, elevenlabs, deepgram (siliconflow and zai also accept an optional `*_BASE_URL` endpoint override)
+- URL-based: ollama, omlx
+- Multi-field: azure, vertex, openai_compatible, anthropic_compatible
 
 **Security properties**:
 
@@ -59,7 +59,8 @@ CRUD plus lifecycle operations: `POST /credentials/{id}/test` (connection check)
 
 ## Migration paths
 
-Both migration endpoints are idempotent summaries (`migrated` / `skipped` / `errors`):
+The three migration endpoints are idempotent and return summaries (`migrated` / `skipped` / `errors`):
 
 - **From env vars**: creates Credential records for providers whose env vars are set.
 - **From legacy ProviderConfig**: converts old singleton records into individual Credentials.
+- **Encryption-scheme (`/migrate-encryption`)**: rewrites stored `api_key` values (Credential rows plus nested `provider_configs` entries) into the `pbkdf2v1:` format, including fork `v2:` rows and legacy unprefixed ones. Reads raw rows, writes back only on successful decrypt, runs as a single-admin operation, and is safe to re-run.

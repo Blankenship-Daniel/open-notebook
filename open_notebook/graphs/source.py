@@ -1,7 +1,11 @@
+import contextlib
 import operator
 import os
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
+import content_core as cc
 from content_core import ContentCoreConfig, extract_content
 from content_core.common import ExtractionOutput
 from langchain_core.runnables import RunnableConfig
@@ -11,14 +15,25 @@ from loguru import logger
 from typing_extensions import Annotated, TypedDict
 
 from open_notebook.ai.models import Model, ModelManager
+from open_notebook.config import UPLOADS_FOLDER
 from open_notebook.domain.content_settings import ContentSettings
-from open_notebook.domain.notebook import Asset, Source
+from open_notebook.domain.notebook import (
+    Asset,
+    Source,
+    is_replaceable_source_title,
+)
 from open_notebook.domain.transformation import Transformation
 from open_notebook.graphs.transformation import graph as transform_graph
 from open_notebook.utils.runtime_capabilities import engine_runtime_missing
-from open_notebook.utils.url_validation import resolve_ingestion_url
+from open_notebook.utils.url_validation import resolve_ingestion_url, validate_url
 
-# Preferred languages for YouTube transcript selection. content-core's own
+# content-core >= 2.1 disables its own Loguru logging for library consumers.
+# Both the API and the worker import this module before extracting anything,
+# so re-enable it here to keep extraction logs in their output.
+logger.enable("content_core")
+
+# Default preferred languages for YouTube transcript selection, used when
+# ContentSettings.youtube_preferred_languages is unset. content-core's own
 # default is only ["en", "es", "pt"]; we keep the broader list Open Notebook has
 # always intended so non-English videos still resolve a transcript.
 YOUTUBE_PREFERRED_LANGUAGES = [
@@ -31,7 +46,17 @@ YOUTUBE_PREFERRED_LANGUAGES = [
     "fr",
     "hi",
     "ja",
+    "zh-CN",
+    "zh-TW",
 ]
+
+# ContentSettings fields that share their name with a ContentCoreConfig field.
+# The API key is not among them: it stays in CCORE_DOCLING_VISION_API_KEY.
+_DOCLING_VISION_SETTINGS = (
+    "docling_vision_url",
+    "docling_vision_model",
+    "docling_vision_prompt",
+)
 
 
 class SourceState(TypedDict):
@@ -73,8 +98,105 @@ def _usable_engine(engine: str, kind: str) -> str:
     return "auto"
 
 
+def _is_youtube_url(url: str) -> bool:
+    """Whether ``url`` points at YouTube (by hostname, not substring)."""
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("youtube.com", "youtu.be") or host.endswith(".youtube.com")
+
+
+_YOUTUBE_NO_TRANSCRIPT_MESSAGE = (
+    "Could not extract content from this YouTube video. "
+    "No transcript or subtitles are available. "
+    "Try configuring a Speech-to-Text model in Settings "
+    "to transcribe the audio instead."
+)
+
+
+def _extraction_error(error: "cc.ContentCoreError", url: str) -> ValueError:
+    """Turn a content-core extraction error into a user-facing permanent failure.
+
+    content-core >= 2.2 raises typed errors instead of returning empty content.
+    They are all treated as permanent (ValueError is in process_source's
+    stop_on): content-core already retries transient failures internally,
+    including NetworkError, and our worker's 15 attempts exist for SurrealDB
+    transaction conflicts, not for re-fetching an unreachable page. A failed
+    source can still be retried from the UI.
+
+    The message is fixed per type: content-core's own text can carry proxy
+    credentials, local paths or configuration details, so it only goes to the
+    worker log (logged by the caller, and kept as the exception's cause).
+    """
+
+    if isinstance(error, cc.NoTranscriptFound):
+        return ValueError(_YOUTUBE_NO_TRANSCRIPT_MESSAGE)
+    # content-core reports a failure of both YouTube transcript paths (e.g.
+    # IpBlocked) as "YouTube transcript extraction failed ..."; other
+    # ExternalServiceErrors on a YouTube URL (speech-to-text provider, fetch
+    # engine) get the generic message below.
+    if (
+        isinstance(error, cc.ExternalServiceError)
+        and url
+        and _is_youtube_url(url)
+        and "youtube transcript" in str(error).lower()
+    ):
+        return ValueError(
+            "YouTube blocked or failed the transcript request. If this keeps "
+            "happening, set CCORE_YOUTUBE_PROXY (a residential proxy) or "
+            "CCORE_YOUTUBE_COOKIES_FILE for the worker."
+        )
+    if isinstance(error, cc.NotFoundError):
+        return ValueError(
+            "The page was not found (it may have been removed or moved). Check the URL."
+        )
+    if isinstance(error, cc.NetworkError):
+        return ValueError(
+            "Could not reach this address (connection, timeout or DNS error). "
+            "Check the URL and try again."
+        )
+    if isinstance(error, cc.InvalidInputError):
+        return ValueError("This URL or input is not valid.")
+    if isinstance(error, cc.UnsupportedTypeException):
+        return ValueError("This file type is not supported.")
+    if isinstance(error, cc.FileOperationError):
+        return ValueError(
+            "The file could not be read. It may be corrupted or in an "
+            "unsupported format."
+        )
+    if isinstance(error, cc.ConfigurationError):
+        return ValueError(
+            "Content extraction is not configured correctly. Check the content "
+            "processing engine and speech-to-text settings; the worker log has "
+            "the details."
+        )
+    if isinstance(error, cc.ExternalServiceError):
+        return ValueError("The content extraction service failed.")
+    return ValueError("Could not extract content from this source.")
+
+
+async def validate_content_state(content_state: Dict[str, Any]) -> None:
+    """Apply the source-input guards at the point of extraction.
+
+    The API validates input when a source is created, but this graph is also
+    reached from other entry points (retries, sync processing), so the
+    file-path containment and SSRF checks are enforced here too, where the
+    file is actually read (and possibly deleted) and the URL fetched. Raises
+    ValueError, which process_source treats as a permanent failure.
+    """
+    file_path = content_state.get("file_path")
+    if file_path:
+        uploads_resolved = Path(UPLOADS_FOLDER).resolve()
+        if not str(Path(file_path).resolve()).startswith(
+            str(uploads_resolved) + os.sep
+        ):
+            raise ValueError("Invalid file path: must be within the uploads directory")
+    url = content_state.get("url")
+    if url:
+        await validate_url(url, "source")
+
+
 async def content_process(state: SourceState) -> dict:
     content_state: Dict[str, Any] = state["content_state"]
+    await validate_content_state(content_state)
 
     # content-core 2.x takes engine/model overrides via ContentCoreConfig
     # (keyword-only), not inside the input dict.
@@ -91,7 +213,11 @@ async def content_process(state: SourceState) -> dict:
     # intranet targets away from the private-target "simple" override below.
     url_engine_explicit = False
     try:
-        settings: ContentSettings = await ContentSettings.get_instance()  # type: ignore[assignment]
+        settings: ContentSettings = await ContentSettings.get_instance(  # type: ignore[assignment]
+            force_reload=True
+        )
+        if settings.youtube_preferred_languages:
+            config_kwargs["youtube_languages"] = settings.youtube_preferred_languages
         if settings.default_content_processing_engine_url:
             config_kwargs["url_engine"] = _usable_engine(
                 settings.default_content_processing_engine_url, "url"
@@ -107,6 +233,17 @@ async def content_process(state: SourceState) -> dict:
             config_kwargs["docling_formulas"] = settings.docling_formulas
         if settings.docling_vision is not None:
             config_kwargs["docling_vision"] = settings.docling_vision
+        # Pass the vision endpoint fields only while image description is on
+        # (otherwise Docling never uses them, and the URL re-check below would
+        # do a DNS lookup for every source), and only when filled in: an empty
+        # field must leave the CCORE_DOCLING_VISION_* worker variables in
+        # effect, since ContentCoreConfig prefers explicit kwargs over its env
+        # vars.
+        if settings.docling_vision:
+            for field in _DOCLING_VISION_SETTINGS:
+                value = (getattr(settings, field) or "").strip()
+                if value:
+                    config_kwargs[field] = value
     except Exception as e:
         # Keep the server-side traceback for diagnosing DB/deserialization
         # failures while still falling back to defaults (non-fatal).
@@ -114,6 +251,22 @@ async def content_process(state: SourceState) -> dict:
             f"Failed to load content settings, using defaults: {e}"
         )
 
+    # PUT /api/settings already validated the URL, but DNS can change since
+    # then, and Docling resolves it again for every image request. Re-check
+    # right before use, like _revalidate_config_urls() does for credentials.
+    # On failure, drop all three settings so the worker variables (or
+    # Docling's local model) apply as a whole, instead of sending this model
+    # name and prompt to a different endpoint.
+    vision_url = config_kwargs.get("docling_vision_url")
+    if vision_url:
+        try:
+            await validate_url(vision_url, "docling_vision")
+        except ValueError as e:
+            for field in _DOCLING_VISION_SETTINGS:
+                config_kwargs.pop(field, None)
+            logger.warning(f"Ignoring the Docling vision settings: {e}")
+
+    stt_scope: Optional[Tuple[str, Any]] = None
     try:
         model_manager = ModelManager()
         defaults = await model_manager.get_defaults()
@@ -122,6 +275,14 @@ async def content_process(state: SourceState) -> dict:
             if stt_model:
                 config_kwargs["audio_provider"] = stt_model.provider
                 config_kwargs["audio_model"] = stt_model.name
+                # content-core builds its own speech-to-text client from
+                # environment variables only (ContentCoreConfig has no
+                # api_key/base_url fields for audio). Export the model's linked
+                # credential (or the provider's first one) around the
+                # extraction call below, and restore the environment after it,
+                # so the key never outlives this job in os.environ (see #567
+                # for the same class of bug fixed for embeddings).
+                stt_scope = (stt_model.provider, await stt_model.get_credential_obj())
                 logger.debug(
                     f"Using speech-to-text model: {stt_model.provider}/{stt_model.name}"
                 )
@@ -178,36 +339,32 @@ async def content_process(state: SourceState) -> dict:
         f"docling_vision={config_kwargs.get('docling_vision', 'auto')})"
     )
 
-    processed = await extract_content(
-        url=url,
-        file_path=content_state.get("file_path"),
-        content=content_state.get("content"),
-        config=config,
-    )
+    # `url` is the vetted, redirect-resolved target from the SSRF guard above
+    # (None for file/text sources) - never the raw content_state value.
+    url = url or ""
+    if stt_scope:
+        from open_notebook.ai.key_provider import provider_env_scope
 
-    # content-core signals a soft extraction failure (e.g. an unreachable or
-    # invalid URL, via the bs4 fallback) by returning title="Error" and content
-    # prefixed with "Failed to extract content:" instead of raising. Detect that
-    # sentinel and raise so the job is marked failed and the source becomes
-    # retryable, rather than being saved as a "completed" source whose body is
-    # the error string.
-    if processed.title == "Error" and (processed.content or "").startswith(
-        "Failed to extract content:"
-    ):
-        raise ValueError(
-            "Could not extract content from this source. "
-            "The URL or file may be unreachable, invalid, or in an unsupported format."
-        )
-
-    if not processed.content or not processed.content.strip():
-        url = content_state.get("url") or ""
-        if url and ("youtube.com" in url or "youtu.be" in url):
-            raise ValueError(
-                "Could not extract content from this YouTube video. "
-                "No transcript or subtitles are available. "
-                "Try configuring a Speech-to-Text model in Settings "
-                "to transcribe the audio instead."
+        env_scope: Any = provider_env_scope(stt_scope[0], credential=stt_scope[1])
+    else:
+        env_scope = contextlib.nullcontext()
+    try:
+        async with env_scope:
+            processed = await extract_content(
+                url=url or None,
+                file_path=content_state.get("file_path"),
+                content=content_state.get("content"),
+                config=config,
             )
+    except cc.ContentCoreError as e:
+        logger.warning(f"content-core extraction failed ({type(e).__name__}): {e}")
+        raise _extraction_error(e, url) from e
+
+    # Since content-core 2.2, empty content means the source was genuinely
+    # empty; extraction failures raise (handled above).
+    if not processed.content or not processed.content.strip():
+        if url and _is_youtube_url(url):
+            raise ValueError(_YOUTUBE_NO_TRANSCRIPT_MESSAGE)
         raise ValueError(
             "Could not extract any text content from this source. "
             "The content may be empty, inaccessible, or in an unsupported format."
@@ -245,7 +402,10 @@ async def save_source(state: SourceState) -> dict:
     source.full_text = extraction.content
 
     # Preserve user-set title; only overwrite placeholder or empty titles
-    if extraction.title and (not source.title or source.title == "Processing..."):
+    # (the placeholder, or the fallback a failed earlier attempt left behind)
+    if extraction.title and is_replaceable_source_title(
+        source.title, content_state.get("url"), content_state.get("file_path")
+    ):
         source.title = extraction.title
 
     await source.save()
@@ -287,7 +447,9 @@ def trigger_transformations(state: SourceState, config: RunnableConfig) -> List[
 async def transform_content(state: TransformationState) -> Optional[dict]:
     source = state["source"]
     content = source.full_text
-    if not content:
+    # Whitespace-only text would hit the transformation graph's empty-content
+    # guard; skip it here like empty text.
+    if not content or not content.strip():
         return None
     transformation: Transformation = state["transformation"]
 

@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { getDateLocale } from '@/lib/utils/date-locale'
-import { InfoIcon, Play, RefreshCcw } from 'lucide-react'
+import { Download, InfoIcon, Play, RefreshCcw } from 'lucide-react'
 
 import apiClient from '@/lib/api/client'
 import { resolvePodcastAssetUrl } from '@/lib/api/podcasts'
+import { downloadUrlAs } from '@/lib/utils/download'
 import { EpisodeStatus, FAILED_EPISODE_STATUSES, PodcastEpisode } from '@/lib/types/podcasts'
 import { cn } from '@/lib/utils'
 import {
@@ -144,6 +145,24 @@ function formatModelLabel(
   return `${provider || legacyProvider || '—'} / ${name || legacyName || '—'}`
 }
 
+/**
+ * File name for a downloaded episode: the episode name without characters
+ * that are not allowed in file names, plus the `.mp3` extension. Names that
+ * Windows reserves for devices (CON, NUL, COM1, ...) get a `_` prefix.
+ */
+export function episodeAudioFilename(name?: string | null): string {
+  const base = (name ?? '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '')
+  if (!base) {
+    return 'podcast-episode.mp3'
+  }
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(base)
+  return `${reserved ? `_${base}` : base}.mp3`
+}
+
 function extractTranscriptEntries(transcript: unknown): TranscriptEntry[] {
   if (transcript && typeof transcript === 'object' && 'transcript' in transcript) {
     const data = transcript as TranscriptData
@@ -160,9 +179,15 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
   // a protected endpoint, so it has to be fetched with the auth header and
   // handed to <audio> as a blob object URL. Doing that on mount would
   // download every episode's full MP3 for every card in the list.
-  const [audioRequestedBy, setAudioRequestedBy] = useState<'card' | 'dialog' | null>(null)
+  // The download control asks for the same blob (only an object URL can be
+  // saved under a file name: browsers ignore `download` on cross-origin URLs)
+  // and leaves the file name here, to be saved once when the blob arrives.
+  const [audioRequestedBy, setAudioRequestedBy] = useState<'card' | 'dialog' | 'download' | null>(null)
+  const pendingSaveAsRef = useRef<string | null>(null)
   const [audioSrc, setAudioSrc] = useState<string | undefined>()
   const [audioLoading, setAudioLoading] = useState(false)
+  // Stored as a flag and translated when rendered, so a language change does
+  // not re-run the effect that fetches the audio.
   const [audioFailed, setAudioFailed] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
 
@@ -176,9 +201,8 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
   useEffect(() => {
     if (!audioRequestedBy || !episode.audio_url) return
 
-    // `cancelled` covers the unmount-before-resolve race: a blob URL created
-    // after cleanup ran would otherwise never be revoked (and setState would
-    // land on an unmounted component).
+    // False once this load is replaced or the card unmounts, so a response
+    // that arrives late cannot overwrite the current audio or leak a blob URL.
     let cancelled = false
     let objectUrl: string | undefined
 
@@ -193,16 +217,20 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
         const response = await apiClient.get<Blob>(directAudioUrl, {
           responseType: 'blob',
         })
+        if (cancelled) return
+
         const url = URL.createObjectURL(response.data)
-        if (cancelled) {
-          URL.revokeObjectURL(url)
-          return
-        }
         objectUrl = url
         setAudioSrc(url)
+        const saveAs = pendingSaveAsRef.current
+        if (saveAs) {
+          pendingSaveAsRef.current = null
+          downloadUrlAs(saveAs, url)
+        }
       } catch (error) {
         if (cancelled) return
         console.error('Unable to load podcast audio', error)
+        pendingSaveAsRef.current = null
         setAudioFailed(true)
         setAudioSrc(undefined)
       } finally {
@@ -219,6 +247,13 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
       }
     }
   }, [audioRequestedBy, episode.audio_url])
+
+  const requestAudio = (by: 'card' | 'dialog' | 'download') => {
+    pendingSaveAsRef.current = by === 'download' ? episodeAudioFilename(episode.name) : null
+    setAudioFailed(false)
+    setAudioLoading(true)
+    setAudioRequestedBy(by)
+  }
 
   // The same player is offered on the card and inside the details dialog;
   // whichever surface the user clicked autoplays once the blob is ready.
@@ -238,16 +273,12 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
       <Button
         variant="outline"
         size="sm"
-        onClick={() => {
-          setAudioFailed(false)
-          setAudioLoading(true)
-          setAudioRequestedBy(surface)
-        }}
+        onClick={() => requestAudio(surface)}
         disabled={audioLoading}
         aria-label={t('podcasts.playAudio')}
       >
         <Play className="mr-2 h-4 w-4" />
-        {audioLoading ? t('common.loading') : t('podcasts.playAudio')}
+        {audioLoading && audioRequestedBy === surface ? t('common.loading') : t('podcasts.playAudio')}
       </Button>
     )
   }
@@ -275,6 +306,29 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
 
   const isFailed = FAILED_EPISODE_STATUSES.includes(episode.job_status as EpisodeStatus)
 
+  // A plain link once the audio is loaded; before that, a button that loads
+  // it on demand and then saves it (see pendingSaveAsRef above).
+  const downloadLabel = t('podcasts.downloadEpisode', { name: episode.name })
+  const downloadButton = !hasAudio || audioFailed ? null : audioSrc ? (
+    <Button asChild variant="outline" size="sm">
+      <a href={audioSrc} download={episodeAudioFilename(episode.name)} aria-label={downloadLabel}>
+        <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+        {t('common.download')}
+      </a>
+    </Button>
+  ) : (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => requestAudio('download')}
+      disabled={audioLoading}
+      aria-label={downloadLabel}
+    >
+      <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+      {audioLoading && audioRequestedBy === 'download' ? t('common.loading') : t('common.download')}
+    </Button>
+  )
+
   return (
     <Card>
       <CardContent className="space-y-4 p-4">
@@ -291,7 +345,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
               {createdLabel ? ` • ${createdLabel}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline" size="sm">
@@ -307,7 +361,12 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 overflow-hidden">
-                  {renderAudio('dialog')}
+                  {hasAudio ? (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">{renderAudio('dialog')}</div>
+                      {downloadButton}
+                    </div>
+                  ) : null}
 
                   <Tabs defaultValue="summary" className="h-[60vh] flex flex-col">
                     <TabsList className="grid w-full grid-cols-3">
@@ -439,6 +498,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
                 </div>
               </DialogContent>
             </Dialog>
+            {downloadButton}
             {isFailed && onRetry ? (
               <Button
                 variant="outline"

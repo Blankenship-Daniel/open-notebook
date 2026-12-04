@@ -96,7 +96,7 @@ export function CredentialItem({
               title={t('apiKeys.testConnection')}
             >
               {isTestPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
-              <span>Test</span>
+              <span>{t('apiKeys.testShort')}</span>
             </Button>
             <Button
               variant="ghost" size="sm"
@@ -105,7 +105,7 @@ export function CredentialItem({
               title={t('apiKeys.syncModels')}
             >
               <Bot className="h-4 w-4" />
-              <span>Models</span>
+              <span>{t('navigation.models')}</span>
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)} disabled={disabled}>
               <LatticeIcon name="name" className="h-4 w-4" />

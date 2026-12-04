@@ -318,5 +318,7 @@ class TestContentProcessEngineOverride:
         ):
             with pytest.raises(ValueError, match="Source URL rejected: Link-local"):
                 await source_graph.content_process(
-                    {"content_state": {"url": "http://169.254.169.254/"}}  # type: ignore[arg-type]
+                    # A public URL that passes the first-hop guard; the resolver
+                    # (mocked) rejects where its redirect chain ends up.
+                    {"content_state": {"url": "https://public.example/redirects"}}  # type: ignore[arg-type]
                 )
