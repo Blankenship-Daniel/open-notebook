@@ -1,0 +1,5 @@
+-- Migration 24 rollback: drop the Playground tables.
+
+REMOVE INDEX IF EXISTS idx_playground_pane_board ON TABLE playground_pane;
+REMOVE TABLE IF EXISTS playground_pane;
+REMOVE TABLE IF EXISTS playground_board;

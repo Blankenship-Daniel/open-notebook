@@ -39,6 +39,39 @@ const nextConfig: NextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
         ],
       },
+      {
+        // The Playground artifact frame. It is loaded only in a sandbox
+        // without allow-same-origin (ArtifactFrame.tsx), so it runs on a null
+        // origin and cannot read the app's storage or reach its API. Its own
+        // policy lets the artifact run inline script (it is the artifact) and
+        // load the bundled libraries, and keeps it off the network.
+        source: '/playground-frame.html',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: [
+              "default-src 'none'",
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: blob:",
+              "font-src 'self' data:",
+              "media-src 'self' data: blob:",
+              "worker-src 'self' blob:",
+              "connect-src data: blob:",
+              "form-action 'none'",
+              "base-uri 'none'",
+              "frame-ancestors 'self'",
+            ].join('; '),
+          },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
+      {
+        // Module scripts and fonts fetched from a null-origin frame are
+        // cross-origin requests: without this, three.js and KaTeX fonts fail.
+        source: '/playground-libs/:path*',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
     ]
   },
 
@@ -53,12 +86,21 @@ const nextConfig: NextConfig = {
 
     console.log(`[Next.js Rewrites] Proxying /api/* to ${internalApiUrl}/api/*`)
 
-    return [
-      {
-        source: '/api/:path*',
-        destination: `${internalApiUrl}/api/:path*`,
-      },
-    ]
+    // `fallback`, not a plain array: a plain array is applied *before* dynamic
+    // routes, so it shadowed every route handler with a [param] in its path
+    // (the streaming chats in src/app/api/**/[...]/route.ts) and sent them
+    // through this proxy instead, which cuts responses off at 30 seconds.
+    // As a fallback it only proxies what no route handler claims.
+    return {
+      beforeFiles: [],
+      afterFiles: [],
+      fallback: [
+        {
+          source: '/api/:path*',
+          destination: `${internalApiUrl}/api/:path*`,
+        },
+      ],
+    }
   },
 };
 

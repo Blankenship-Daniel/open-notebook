@@ -28,7 +28,8 @@ const isDev = process.env.NODE_ENV !== 'production'
 // - img-src allows remote http(s) images because markdown from scraped
 //   sources and LLM answers embeds them.
 // - media-src blob: is the podcast audio object URL (EpisodeCard.tsx).
-// - frame-src is only the YouTube embed (SourceDetailContent.tsx).
+// - frame-src is the YouTube embed (SourceDetailContent.tsx) and 'self' for the
+//   Playground artifact frame (/playground-frame.html, ArtifactFrame.tsx).
 // - 'unsafe-eval' is required by the dev server (source maps / HMR) only.
 function buildCsp(nonce: string): string {
   return [
@@ -39,7 +40,7 @@ function buildCsp(nonce: string): string {
     "media-src 'self' blob:",
     "font-src 'self' data:",
     "connect-src 'self' http: https: ws: wss:",
-    'frame-src https://www.youtube.com https://www.youtube-nocookie.com',
+    "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -78,7 +79,9 @@ export const config = {
       // Documents only: API routes and static assets don't execute scripts
       // in a document context. Prefetches are skipped so a prefetched RSC
       // payload isn't tied to a nonce the eventual document doesn't have.
-      source: '/((?!api|_next/static|_next/image|favicon.ico).*)',
+      // The Playground frame and its libraries carry their own policy
+      // (next.config.ts) and must not get this nonce-only one.
+      source: '/((?!api|_next/static|_next/image|favicon.ico|playground-frame|playground-libs).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

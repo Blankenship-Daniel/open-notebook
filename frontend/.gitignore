@@ -41,3 +41,5 @@ yarn-error.log*
 next-env.d.ts
 
 doc_exports/
+# Playground artifact libraries, copied from node_modules (scripts/copy-playground-libs.mjs)
+/public/playground-libs/

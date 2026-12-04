@@ -33,7 +33,10 @@ async def provision_langchain_model(
         selection_reason = f"default for type={default_type}"
         model = await model_manager.get_default_model(default_type, **kwargs)
 
-    logger.debug(f"Using model: {model}")
+    # Never log the model object itself: its repr includes the API key.
+    logger.debug(
+        f"Using model: {type(model).__name__} {getattr(model, 'model_name', '')} ({selection_reason})"
+    )
 
     if model is None:
         logger.error(

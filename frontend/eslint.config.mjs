@@ -6,7 +6,7 @@ import nextTs from "eslint-config-next/typescript";
 // `npm run lint` covers the whole package (next.config.ts, vitest config,
 // start-server.js, ...), not just src/; build output is skipped.
 const eslintConfig = defineConfig([
-  globalIgnores([".next/**", "node_modules/**", "test-results/**", "coverage/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "node_modules/**", "test-results/**", "coverage/**", "next-env.d.ts", "public/playground-libs/**"]),
   ...nextVitals,
   ...nextTs,
 ]);

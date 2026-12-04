@@ -794,3 +794,90 @@ class NotebookDeleteResponse(BaseModel):
     deleted_chat_sessions: int = Field(
         ..., description="Number of chat sessions deleted"
     )
+
+
+# Playground
+
+
+class PlaygroundPaneResponse(BaseModel):
+    id: str
+    board: str
+    title: str
+    kind: str
+    content: str
+    x: float
+    y: float
+    w: float
+    h: float
+    z: int
+    tint: Optional[str] = None
+    created: Optional[str] = None
+    updated: Optional[str] = None
+
+
+class PlaygroundBoardSummary(BaseModel):
+    id: str
+    name: str
+    notebook_ids: List[str]
+    pane_count: int
+    updated: Optional[str] = None
+
+
+class PlaygroundBoardResponse(BaseModel):
+    id: str
+    name: str
+    notebook_ids: List[str]
+    viewport: Dict[str, float]
+    messages: List[Dict[str, Any]]
+    model_override: Optional[str] = None
+    panes: List[PlaygroundPaneResponse]
+    created: Optional[str] = None
+    updated: Optional[str] = None
+
+
+class PlaygroundBoardCreate(BaseModel):
+    name: str = Field("Untitled board", min_length=1, max_length=120)
+    notebook_ids: List[str] = Field(default_factory=list)
+
+
+class PlaygroundViewport(BaseModel):
+    x: float
+    y: float
+    s: float = Field(..., gt=0, le=10)
+
+
+class PlaygroundBoardUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    notebook_ids: Optional[List[str]] = None
+    viewport: Optional[PlaygroundViewport] = None
+    model_override: Optional[str] = None
+
+
+class PlaygroundPaneUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=120)
+    x: Optional[float] = None
+    y: Optional[float] = None
+    w: Optional[float] = Field(None, ge=120, le=6000)
+    h: Optional[float] = Field(None, ge=80, le=6000)
+    z: Optional[int] = None
+    tint: Optional[Literal["lake", "honey", "jade", "clay"]] = None
+
+
+class PlaygroundPaneRestore(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    kind: Literal["html", "markdown", "mermaid", "svg", "sheet"]
+    content: str
+    x: float = 0.0
+    y: float = 0.0
+    w: float = Field(480.0, ge=120, le=6000)
+    h: float = Field(360.0, ge=80, le=6000)
+    z: int = 0
+    tint: Optional[Literal["lake", "honey", "jade", "clay"]] = None
+
+
+class PlaygroundRestoreRequest(BaseModel):
+    panes: List[PlaygroundPaneRestore] = Field(..., max_length=500)
+
+
+class PlaygroundChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=20_000)

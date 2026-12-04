@@ -40,6 +40,7 @@ import {
   Plus,
   Wrench,
   Command,
+  Hexagon,
 } from 'lucide-react'
 
 const getNavigation = (t: TFunction) => [
@@ -54,6 +55,7 @@ const getNavigation = (t: TFunction) => [
     items: [
       { name: t('navigation.notebooks'), href: '/notebooks', icon: Book },
       { name: t('navigation.askAndSearch'), href: '/search', icon: Search },
+      { name: t('navigation.playground'), href: '/playground', icon: Hexagon },
     ],
   },
   {
